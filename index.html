@@ -1896,7 +1896,7 @@
       // =========================================================================
       // ★ Firebase設定（ここにご自身の firebaseConfig の中身を貼り付けてください）
       // =========================================================================
-      const firebaseConfig = {
+      const FIREBASE_CONFIG = {
         apiKey: "AIzaSyDyYmo3kj9wCvmJCqK5lLQPCLfHOlY8rWM",
         authDomain: "calendar-b1937.firebaseapp.com",
         projectId: "calendar-b1937",
@@ -5116,7 +5116,7 @@
             const st = getTodoStatusMeta(t.status);
             details += `
             <div data-edit-type="todo" data-edit-id="${t.id}"
-                 class="p-1.5 rounded-md border mb-1 cursor-pointer transition cal-card-7lines-sm cell-scroll style="${getVividTodoStyle(
+                 class="p-1.5 rounded-md border mb-1 cursor-pointer transition cal-card-7lines-sm cell-scroll" style="${getVividTodoStyle(
                    t
                  )}">
               <div class="flex items-center justify-between gap-1 mb-0.5">
@@ -5176,8 +5176,9 @@
 
           rec.completedTodos.forEach((t) => {
             details += `
+            <!-- 変更後 -->
             <div data-edit-type="todo" data-edit-id="${t.id}"
-                 class="p-1.5 rounded-md border mb-1 cursor-pointer bg-[#2E7D5B] border-[#205E43] text-white cal-card-7lines-sm cell-scroll">
+                 class="p-1.5 rounded-md border mb-1 cursor-pointer cal-card-7lines-sm cell-scroll" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
               <div class="text-[8.5px] font-bold">✅ ToDo完了記録 ${esc(
                 t.completedTime || ""
               )}</div>
@@ -5674,7 +5675,7 @@
                 return `
                 <div data-edit-type="todo" data-edit-id="${
                   t.id
-                }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll style="${getVividTodoStyle(
+                }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="${getVividTodoStyle(
                   t
                 )}">
                   <div class="flex items-start gap-2.5">
@@ -5748,9 +5749,10 @@
             ${rec.completedTodos
               .map(
                 (t) => `
+                <!-- 変更後 -->
               <div data-edit-type="todo" data-edit-id="${
                 t.id
-              }" data-edit-date="${dateStr}" class="p-3 rounded-2xl bg-[#2E7D5B] border border-[#205E43] text-white cursor-pointer cal-card-7lines cell-scroll">
+              }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer cal-card-7lines cell-scroll" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
                 <div class="flex justify-between text-xs font-bold">
                   <span>✅ ToDo完了記録</span>
                   <span>${esc(t.completedTime || "")}</span>
