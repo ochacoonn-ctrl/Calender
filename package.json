@@ -1,0 +1,33 @@
+const firebaseConfig = {
+  apiKey: "AIzaSyCJS4eESR6mT18NVXavvadVaqnGCgZMWTc",
+  authDomain: "mypro-60fe8.firebaseapp.com",
+  projectId: "mypro-60fe8",
+  storageBucket: "mypro-60fe8.firebasestorage.app",
+  messagingSenderId: "381169630533",
+  appId: "1:381169630533:web:474a130b61dcfd2ca0122c",
+  measurementId: "G-1VT1SPNDMM"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+
+
+{
+  "name": "html-css",
+  "version": "1.0.0",
+  "description": "A template for HTML and CSS",
+  "main": "index.html",
+  "scripts": {
+    "start": "serve"
+  },
+  "keywords": [
+    "html",
+    "css"
+  ],
+  "author": "Ives van Hoorne",
+  "license": "MIT",
+  "devDependencies": {
+    "serve": "11.2.0"
+  }
+}

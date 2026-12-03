@@ -1,0 +1,9 @@
+{
+  "name": "CreamLife Calendar & Log",
+  "short_name": "CreamLife",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FDF8EE",
+  "theme_color": "#FDF8EE",
+  "orientation": "portrait"
+}
