@@ -4307,6 +4307,35 @@
       // =========================================================================
       // 1. 3ヶ月タブ・1ヶ月タブ共通：セル内容生成・永遠スクロール管理＆年月ジャンプ
       // =========================================================================
+
+      // 予定・カウントダウン用の濃い色パレット（白文字でくっきり表示）
+      const VIVID_COLOR_MAP = {
+        latte: { bg: "#8C5A32", border: "#6B4221", text: "#FFFFFF" },
+        rose: { bg: "#C4455B", border: "#9E3245", text: "#FFFFFF" },
+        peach: { bg: "#D96B27", border: "#B35318", text: "#FFFFFF" },
+        butter: { bg: "#B8860B", border: "#946B06", text: "#FFFFFF" },
+        mint: { bg: "#2E7D5B", border: "#205E43", text: "#FFFFFF" },
+        sky: { bg: "#2B6CB0", border: "#1E4E8C", text: "#FFFFFF" },
+        lavender: { bg: "#6B46C1", border: "#52329E", text: "#FFFFFF" },
+      };
+
+      function getVividColorObj(colorId) {
+        return VIVID_COLOR_MAP[colorId] || VIVID_COLOR_MAP.latte;
+      }
+
+      // ToDo用：未着手＝選んだ7色 ／ 進行中＝濃いオレンジ ／ 完了＝濃いグレー
+      function getVividTodoStyle(t) {
+        const s = Number(t?.status) || 0;
+        if (s === 2) {
+          return "background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;"; // 完了：濃いグレー
+        }
+        if (s === 1) {
+          return "background-color:#D97706; border-color:#B45309; color:#FFFFFF;"; // 進行中：濃いオレンジ
+        }
+        const c = getVividColorObj(t?.color || "sky"); // 未着手：選んだ7色（初期値は濃い青）
+        return `background-color:${c.bg}; border-color:${c.border}; color:${c.text};`;
+      }
+
       function buildOverviewCellContent(dateStr, compact = false) {
         const rec = getDayRecords(dateStr);
         const f = state.data.overviewFilter || {};
@@ -4318,11 +4347,12 @@
 
         if (f.countdown !== false) {
           getCountdownsForDate(dateStr).forEach((cd) => {
+            const vc = getVividColorObj(cd.color?.id || "rose");
             blocks.push(`
             <div class="${padCls} mb-0.5 rounded-sm font-bold border-l-2 break-words whitespace-normal ${textCls}"
-                 style="background:${cd.color.bg}; border-color:${
-              cd.color.text
-            }; color:${cd.color.text};">
+                 style="background:${vc.bg}; border-color:${vc.border}; color:${
+              vc.text
+            };">
               ⏳${esc(cd.text)}
             </div>
           `);
@@ -4347,7 +4377,7 @@
                 lines.push(`📝${esc(m)}`);
             });
             if (lines.length === 0) return;
-            const c = getColorObj(s.color);
+            const c = getVividColorObj(s.color);
             blocks.push(`
             <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}"
                  style="background:${c.bg}; border-color:${c.border}; color:${
@@ -4368,7 +4398,7 @@
             if (ov.title && (t.title || t.contents?.[0]?.text)) {
               lines.push(
                 `<span class="font-bold ${
-                  Number(t.status) === 2 ? "line-through opacity-70" : ""
+                  Number(t.status) === 2 ? "line-through opacity-80" : ""
                 }">${st.icon}${esc(t.title || t.contents[0].text)}</span>`
               );
             }
@@ -4380,7 +4410,7 @@
                   const cst = getTodoStatusMeta(c.status);
                   lines.push(
                     `<span class="${
-                      Number(c.status) === 2 ? "line-through opacity-65" : ""
+                      Number(c.status) === 2 ? "line-through opacity-75" : ""
                     }">${cst.icon}${esc(c.text)}</span>`
                   );
                 });
@@ -4391,9 +4421,9 @@
             });
             if (lines.length === 0) return;
             blocks.push(`
-            <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls} ${
-              st.cardClass
-            }">
+            <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}" style="${getVividTodoStyle(
+              t
+            )}">
               ${lines.join("<br/>")}
             </div>
           `);
@@ -4401,7 +4431,7 @@
 
           rec.completedTodos.forEach((t) => {
             blocks.push(`
-            <div class="${padCls} mb-0.5 rounded-sm border bg-[#EEF8F0] border-[#9FD0AC] text-[#265C39] break-words whitespace-normal ${textCls}">
+            <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
               ✅<span class="font-bold">${esc(t.title || "ToDo完了")}</span>
             </div>
           `);
@@ -5025,21 +5055,22 @@
           let details = "";
 
           cds.forEach((cd) => {
+            const vc = getVividColorObj(cd.color?.id || "rose");
             details += `
             <div data-edit-type="${cd.kind || "schedule"}" data-edit-id="${
               cd.id
             }"
-                 class="p-1 mb-1 text-[9px] font-bold border-l-2 cursor-pointer break-words"
-                 style="background:${cd.color.bg}; border-color:${
-              cd.color.text
-            }; color:${cd.color.text};">
+                 class="p-1 mb-1 rounded-sm text-[9px] font-bold border-l-2 cursor-pointer break-words"
+                 style="background:${vc.bg}; border-color:${vc.border}; color:${
+              vc.text
+            };">
               ⏳ ${esc(cd.text)}
             </div>
           `;
           });
 
           rec.schedules.forEach((s) => {
-            const c = getColorObj(s.color);
+            const c = getVividColorObj(s.color);
             const timeText = s.startTime
               ? s.endTime
                 ? `${s.startTime}-${s.endTime}`
@@ -5053,7 +5084,7 @@
             };">
               ${
                 timeText
-                  ? `<div class="text-[8.5px] font-bold opacity-85">${esc(
+                  ? `<div class="text-[8.5px] font-bold opacity-90">${esc(
                       timeText
                     )}</div>`
                   : ""
@@ -5063,7 +5094,7 @@
               )}</div>
               ${
                 s.location
-                  ? `<div class="text-[8.5px] mt-0.5 break-words">📍${esc(
+                  ? `<div class="text-[8.5px] mt-0.5 opacity-95 break-words">📍${esc(
                       s.location
                     )}</div>`
                   : ""
@@ -5072,7 +5103,7 @@
                 .filter(Boolean)
                 .map(
                   (m) =>
-                    `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words whitespace-normal">📝${esc(
+                    `<div class="text-[8.5px] bg-black/20 rounded px-1 py-0.5 mt-0.5 break-words whitespace-normal">📝${esc(
                       m
                     )}</div>`
                 )
@@ -5085,9 +5116,9 @@
             const st = getTodoStatusMeta(t.status);
             details += `
             <div data-edit-type="todo" data-edit-id="${t.id}"
-                 class="p-1.5 rounded-md border mb-1 cursor-pointer transition cal-card-7lines-sm cell-scroll ${
-                   st.cardClass
-                 }">
+                 class="p-1.5 rounded-md border mb-1 cursor-pointer transition cal-card-7lines-sm cell-scroll style="${getVividTodoStyle(
+                   t
+                 )}">
               <div class="flex items-center justify-between gap-1 mb-0.5">
                 <button type="button" data-todo-cycle="${
                   t.id
@@ -5096,7 +5127,7 @@
             }">${st.icon}${st.shortLabel}</button>
                 ${
                   t.time
-                    ? `<span class="text-[8px] text-cream-500 font-bold">${esc(
+                    ? `<span class="text-[8px] text-white/90 font-bold">${esc(
                         t.time
                       )}</span>`
                     : ""
@@ -5104,19 +5135,19 @@
               </div>
               <div class="text-[9.5px] font-bold leading-snug break-words ${
                 Number(t.status) === 2
-                  ? "line-through opacity-70"
-                  : "text-cream-800"
+                  ? "line-through opacity-80"
+                  : "text-white"
               }">${esc(t.title || "ToDo")}</div>
               ${
                 t.category
-                  ? `<div class="text-[8px] text-cream-500">🏷${esc(
+                  ? `<div class="text-[8px] text-white/85">🏷${esc(
                       t.category
                     )}</div>`
                   : ""
               }
               ${
                 t.location
-                  ? `<div class="text-[8.5px] text-cream-600 break-words">📍${esc(
+                  ? `<div class="text-[8.5px] text-white/90 break-words">📍${esc(
                       t.location
                     )}</div>`
                   : ""
@@ -5125,8 +5156,8 @@
                 .filter((c) => c.text)
                 .map((c) => {
                   const cst = getTodoStatusMeta(c.status);
-                  return `<div class="text-[8.5px] mt-0.5 break-words ${
-                    Number(c.status) === 2 ? "line-through opacity-65" : ""
+                  return `<div class="text-[8.5px] mt-0.5 text-white/95 break-words ${
+                    Number(c.status) === 2 ? "line-through opacity-75" : ""
                   }">${cst.icon}${esc(c.text)}</div>`;
                 })
                 .join("")}
@@ -5134,7 +5165,7 @@
                 .filter(Boolean)
                 .map(
                   (m) =>
-                    `<div class="text-[8.5px] bg-white/60 rounded px-1 py-0.5 mt-0.5 break-words">📝${esc(
+                    `<div class="text-[8.5px] bg-black/20 rounded px-1 py-0.5 mt-0.5 text-white break-words">📝${esc(
                       m
                     )}</div>`
                 )
@@ -5146,7 +5177,7 @@
           rec.completedTodos.forEach((t) => {
             details += `
             <div data-edit-type="todo" data-edit-id="${t.id}"
-                 class="p-1.5 rounded-md border mb-1 cursor-pointer bg-[#EEF8F0] border-[#9FD0AC] text-[#265C39] cal-card-7lines-sm cell-scroll">
+                 class="p-1.5 rounded-md border mb-1 cursor-pointer bg-[#2E7D5B] border-[#205E43] text-white cal-card-7lines-sm cell-scroll">
               <div class="text-[8.5px] font-bold">✅ ToDo完了記録 ${esc(
                 t.completedTime || ""
               )}</div>
@@ -5155,7 +5186,7 @@
               )}</div>
               ${
                 t.date
-                  ? `<div class="text-[8px] opacity-75">元予定:${formatDisplayDate(
+                  ? `<div class="text-[8px] opacity-85">元予定:${formatDisplayDate(
                       t.date
                     )}</div>`
                   : ""
@@ -5544,14 +5575,15 @@
         if (cds.length > 0) {
           html += `<div class="flex flex-wrap gap-1.5">`;
           cds.forEach((cd) => {
+            const vc = getVividColorObj(cd.color?.id || "rose");
             html += `
             <div data-edit-type="${cd.kind || "schedule"}" data-edit-id="${
               cd.id
             }" data-edit-date="${dateStr}"
                  class="px-3 py-1.5 rounded-2xl text-xs font-bold border cursor-pointer"
-                 style="background:${cd.color.bg}; border-color:${
-              cd.color.border
-            }; color:${cd.color.text};">
+                 style="background:${vc.bg}; border-color:${vc.border}; color:${
+              vc.text
+            };">
               ⏳ ${esc(cd.text)}
             </div>
           `;
@@ -5572,7 +5604,7 @@
               ? emptyMiniCard("予定はありません")
               : rec.schedules
                   .map((s) => {
-                    const c = getColorObj(s.color);
+                    const c = getVividColorObj(s.color);
                     const timeText = s.startTime
                       ? s.endTime
                         ? `${s.startTime} 〜 ${s.endTime}`
@@ -5589,12 +5621,12 @@
                   <div class="flex items-center gap-1">
                     ${
                       s.countdownEnabled
-                        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white/75">⏳${esc(
+                        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-black/20">⏳${esc(
                             s.countdownLabel || "予定"
                           )}</span>`
                         : ""
                     }
-                    <span class="text-[10px] px-2 py-0.5 rounded-xl bg-white/60">編集</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
                   </div>
                 </div>
                 <div class="text-sm font-bold mt-1 break-words">${esc(
@@ -5602,7 +5634,7 @@
                 )}</div>
                 ${
                   s.location
-                    ? `<div class="text-xs mt-0.5 opacity-90">📍 ${esc(
+                    ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
                         s.location
                       )}</div>`
                     : ""
@@ -5611,7 +5643,7 @@
                   .filter(Boolean)
                   .map(
                     (m) =>
-                      `<div class="text-xs mt-1 bg-white/65 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${esc(
+                      `<div class="text-xs mt-1 bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${esc(
                         m
                       )}</div>`
                   )
@@ -5642,9 +5674,9 @@
                 return `
                 <div data-edit-type="todo" data-edit-id="${
                   t.id
-                }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll ${
-                  st.cardClass
-                }">
+                }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll style="${getVividTodoStyle(
+                  t
+                )}">
                   <div class="flex items-start gap-2.5">
                     <button type="button" data-todo-cycle="${
                       t.id
@@ -5658,12 +5690,12 @@
                     </button>
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-white/80 text-cream-700 border border-cream-200">${esc(
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-black/20 text-white border border-white/25">${esc(
                           t.category || "やること"
                         )}</span>
                         ${
                           t.time
-                            ? `<span class="text-[11px] font-bold text-cream-600">🕒${esc(
+                            ? `<span class="text-[11px] font-bold text-white/90">🕒${esc(
                                 t.time
                               )}</span>`
                             : ""
@@ -5671,12 +5703,12 @@
                       </div>
                       <div class="text-sm font-bold mt-1 break-words ${
                         Number(t.status) === 2
-                          ? "line-through opacity-70"
-                          : "text-cream-800"
+                          ? "line-through opacity-80"
+                          : "text-white"
                       }">${esc(t.title || "ToDo")}</div>
                       ${
                         t.location
-                          ? `<div class="text-xs text-cream-600 mt-0.5">📍 ${esc(
+                          ? `<div class="text-xs text-white/90 mt-0.5">📍 ${esc(
                               t.location
                             )}</div>`
                           : ""
@@ -5689,11 +5721,11 @@
                             t.id
                           }" data-sub-id="${
                             c.id
-                          }" class="w-full text-left flex items-center gap-1.5 px-2 py-1 mt-1 rounded-xl bg-white/75 border border-cream-200 text-xs"><span>${
+                          }" class="w-full text-left flex items-center gap-1.5 px-2 py-1 mt-1 rounded-xl bg-black/20 border border-white/20 text-white text-xs"><span>${
                             cst.icon
                           }</span><span class="flex-1 break-words ${
                             Number(c.status) === 2
-                              ? "line-through opacity-65"
+                              ? "line-through opacity-75"
                               : ""
                           }">${esc(c.text)}</span></button>`;
                         })
@@ -5702,7 +5734,7 @@
                         .filter(Boolean)
                         .map(
                           (m) =>
-                            `<div class="text-xs bg-white/70 rounded-xl px-2.5 py-1 mt-1 text-cream-700 break-words whitespace-pre-wrap">📝 ${esc(
+                            `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1 mt-1 text-white break-words whitespace-pre-wrap">📝 ${esc(
                               m
                             )}</div>`
                         )
@@ -5718,7 +5750,7 @@
                 (t) => `
               <div data-edit-type="todo" data-edit-id="${
                 t.id
-              }" data-edit-date="${dateStr}" class="p-3 rounded-2xl bg-[#EEF8F0] border border-[#9FD0AC] text-[#265C39] cursor-pointer cal-card-7lines cell-scroll">
+              }" data-edit-date="${dateStr}" class="p-3 rounded-2xl bg-[#2E7D5B] border border-[#205E43] text-white cursor-pointer cal-card-7lines cell-scroll">
                 <div class="flex justify-between text-xs font-bold">
                   <span>✅ ToDo完了記録</span>
                   <span>${esc(t.completedTime || "")}</span>
@@ -5728,7 +5760,7 @@
                 )}</div>
                 ${
                   t.location
-                    ? `<div class="text-xs opacity-85">📍 ${esc(
+                    ? `<div class="text-xs opacity-90">📍 ${esc(
                         t.location
                       )}</div>`
                     : ""
@@ -6301,14 +6333,15 @@
         if (cds.length > 0) {
           bodyHtml += `<div class="flex flex-wrap gap-1.5 mb-3">`;
           cds.forEach((cd) => {
+            const vc = getVividColorObj(cd.color?.id || "rose");
             bodyHtml += `
             <div data-sheet-edit="${cd.kind || "schedule"}" data-sheet-id="${
               cd.id
             }"
                  class="px-3 py-1.5 rounded-2xl text-xs font-bold border cursor-pointer"
-                 style="background:${cd.color.bg}; border-color:${
-              cd.color.border
-            }; color:${cd.color.text};">
+                 style="background:${vc.bg}; border-color:${vc.border}; color:${
+              vc.text
+            };">
               ⏳ ${esc(cd.text)}
             </div>
           `;
@@ -6321,7 +6354,7 @@
           bodyHtml += emptyMiniCard("予定はありません");
         } else {
           rec.schedules.forEach((s) => {
-            const c = getColorObj(s.color);
+            const c = getVividColorObj(s.color);
             const timeText = s.startTime
               ? s.endTime
                 ? `${s.startTime} 〜 ${s.endTime}`
@@ -6338,12 +6371,12 @@
                 <div class="flex items-center gap-1">
                   ${
                     s.countdownEnabled
-                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white/75">⏳${esc(
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-black/20">⏳${esc(
                           s.countdownLabel || "予定"
                         )}</span>`
                       : ""
                   }
-                  <span class="text-[10px] px-2 py-0.5 rounded-xl bg-white/60">編集</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
                 </div>
               </div>
               <div class="text-sm font-bold mt-1 break-words">${esc(
@@ -6351,7 +6384,7 @@
               )}</div>
               ${
                 s.location
-                  ? `<div class="text-xs mt-0.5 opacity-90">📍 ${esc(
+                  ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
                       s.location
                     )}</div>`
                   : ""
@@ -6360,7 +6393,7 @@
                 .filter(Boolean)
                 .map(
                   (m) =>
-                    `<div class="text-xs mt-1 bg-white/65 rounded-xl px-2.5 py-1.5 break-words">📝 ${esc(
+                    `<div class="text-xs mt-1 bg-black/20 rounded-xl px-2.5 py-1.5 break-words">📝 ${esc(
                       m
                     )}</div>`
                 )
@@ -6382,9 +6415,10 @@
             bodyHtml += `
             <div data-sheet-edit="todo" data-sheet-id="${
               t.id
-            }" class="p-3 rounded-2xl border mb-2 cursor-pointer shadow-sm cal-card-7lines cell-scroll ${
-              st.cardClass
-            }">
+            }" class="p-3 rounded-2xl border mb-2 cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="${getVividTodoStyle(
+              t
+            )}">
+
               <div class="flex items-start gap-2.5">
                 <button type="button" data-sheet-todo-cycle="${
                   t.id
@@ -6396,12 +6430,12 @@
                 </button>
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-white/80 text-cream-700 border border-cream-200">${esc(
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-black/20 text-white border border-white/25">${esc(
                       t.category || "やること"
                     )}</span>
                     ${
                       t.time
-                        ? `<span class="text-[11px] font-bold text-cream-600">🕒${esc(
+                        ? `<span class="text-[11px] font-bold text-white/90">🕒${esc(
                             t.time
                           )}</span>`
                         : ""
@@ -6409,12 +6443,12 @@
                   </div>
                   <div class="text-sm font-bold mt-1 break-words ${
                     Number(t.status) === 2
-                      ? "line-through opacity-70"
-                      : "text-cream-800"
+                      ? "line-through opacity-80"
+                      : "text-white"
                   }">${esc(t.title || "ToDo")}</div>
                   ${
                     t.location
-                      ? `<div class="text-xs text-cream-600 mt-0.5">📍 ${esc(
+                      ? `<div class="text-xs text-white/90 mt-0.5">📍 ${esc(
                           t.location
                         )}</div>`
                       : ""
@@ -6427,10 +6461,10 @@
                         t.id
                       }" data-sub-id="${
                         c.id
-                      }" class="w-full text-left flex items-center gap-1.5 px-2 py-1 mt-1 rounded-xl bg-white/75 border border-cream-200 text-xs"><span>${
+                      }" class="w-full text-left flex items-center gap-1.5 px-2 py-1 mt-1 rounded-xl bg-black/20 border border-white/20 text-white text-xs"><span>${
                         cst.icon
                       }</span><span class="flex-1 break-words ${
-                        Number(c.status) === 2 ? "line-through opacity-65" : ""
+                        Number(c.status) === 2 ? "line-through opacity-75" : ""
                       }">${esc(c.text)}</span></button>`;
                     })
                     .join("")}
@@ -6438,7 +6472,7 @@
                     .filter(Boolean)
                     .map(
                       (m) =>
-                        `<div class="text-xs bg-white/70 rounded-xl px-2.5 py-1 mt-1 text-cream-700 break-words">📝 ${esc(
+                        `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1 mt-1 text-white break-words">📝 ${esc(
                           m
                         )}</div>`
                     )
@@ -6452,7 +6486,7 @@
             bodyHtml += `
             <div data-sheet-edit="todo" data-sheet-id="${
               t.id
-            }" class="p-3 rounded-2xl bg-[#EEF8F0] border border-[#9FD0AC] text-[#265C39] mb-2 cursor-pointer cal-card-7lines cell-scroll">
+            }" class="p-3 rounded-2xl border mb-2 cursor-pointer cal-card-7lines cell-scroll" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
               <div class="flex justify-between text-xs font-bold">
                 <span>✅ ToDo完了記録</span>
                 <span>${esc(t.completedTime || "")}</span>
@@ -6462,7 +6496,7 @@
               )}</div>
               ${
                 t.location
-                  ? `<div class="text-xs opacity-85">📍 ${esc(
+                  ? `<div class="text-xs opacity-90">📍 ${esc(
                       t.location
                     )}</div>`
                   : ""
@@ -6989,7 +7023,6 @@
       // =========================================================================
       function buildTodoCardHtml(t) {
         const st = getTodoStatusMeta(t.status);
-        const col = getColorObj(t.color || "sky");
         const isDone = Number(t.status) === 2;
         const cdText =
           t.countdownEnabled && t.date
@@ -7006,8 +7039,8 @@
 
         return `
         <div class="rounded-3xl p-3 border-2 shadow-sm transition ${
-          st.cardClass
-        } ${t.pinned ? "ring-2 ring-[#C99464]/80" : ""}">
+          t.pinned ? "ring-2 ring-[#C99464]" : ""
+        }" style="${getVividTodoStyle(t)}">
           <div class="flex items-start gap-2.5">
             <button type="button" data-tv-cycle="${t.id}"
                     class="w-[62px] min-h-[62px] rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 shadow-sm active:scale-95 transition ${
@@ -7022,34 +7055,32 @@
             <div data-tv-edit="${t.id}" class="flex-1 min-w-0 cursor-pointer">
               <div class="flex items-start justify-between gap-1 mb-1">
                 <div class="flex items-center flex-wrap gap-1 min-w-0">
-                  <span class="text-[10px] px-2 py-0.5 rounded-full font-bold border" style="background:${
-                    col.bg
-                  }; border-color:${col.border}; color:${col.text};">
+                  <span class="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-black/25 border-white/30 text-white">
                     ${esc(t.category || "やること")}
                   </span>
                   ${
                     t.date
-                      ? `<span class="text-[10.5px] font-bold text-cream-600">📅 ${formatDisplayDate(
+                      ? `<span class="text-[10.5px] font-bold text-white/95">📅 ${formatDisplayDate(
                           t.date,
                           true
                         )}</span>`
-                      : `<span class="text-[10px] text-cream-400">日付なし</span>`
+                      : `<span class="text-[10px] text-white/70">日付なし</span>`
                   }
                   ${
                     t.time
-                      ? `<span class="text-[10.5px] font-bold text-cream-600">🕒 ${esc(
+                      ? `<span class="text-[10.5px] font-bold text-white/95">🕒 ${esc(
                           t.time
                         )}</span>`
                       : ""
                   }
                   ${
                     t.syncCalendar !== false
-                      ? `<span class="text-[9.5px] px-1.5 py-0.5 rounded-full bg-white/80 border border-cream-200 text-cream-600 font-bold">📅連携</span>`
+                      ? `<span class="text-[9.5px] px-1.5 py-0.5 rounded-full bg-black/20 border border-white/25 text-white font-bold">📅連携</span>`
                       : ""
                   }
                   ${
                     cdText
-                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-pastel-peach text-pastel-peachText font-bold">⏳${esc(
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-[#9E3245] font-bold">⏳${esc(
                           cdText
                         )}</span>`
                       : ""
@@ -7058,13 +7089,13 @@
                 <button type="button" data-tv-pin="${t.id}" title="上部に固定"
                         class="px-2 py-0.5 rounded-lg border text-[10px] font-bold shrink-0 transition active:scale-95 ${
                           t.pinned
-                            ? "bg-[#C99464] text-white border-[#C99464]"
-                            : "bg-white/85 text-cream-500 border-cream-200"
+                            ? "bg-white text-[#6B4221] border-white"
+                            : "bg-black/20 text-white/90 border-white/25"
                         }">${t.pinned ? "📌固定中" : "📌固定"}</button>
               </div>
 
               <div class="text-sm font-bold leading-snug break-words ${
-                isDone ? "line-through text-cream-500" : "text-cream-800"
+                isDone ? "line-through text-white/75" : "text-white"
               }">
                 ${t.pinned ? "📌 " : ""}${esc(
           t.title || t.contents?.[0]?.text || "（無題のToDo）"
@@ -7073,7 +7104,7 @@
 
               ${
                 t.location
-                  ? `<div class="text-xs font-semibold text-cream-600 mt-0.5 break-words">📍 ${esc(
+                  ? `<div class="text-xs font-semibold text-white/90 mt-0.5 break-words">📍 ${esc(
                       t.location
                     )}</div>`
                   : ""
@@ -7082,7 +7113,7 @@
               ${
                 isDone && t.completedDate
                   ? `
-                <div class="text-[10.5px] font-bold text-[#2F6A44] mt-0.5">✅ 完了日：${formatDisplayDate(
+                <div class="text-[10.5px] font-bold text-white/90 mt-0.5">✅ 完了日：${formatDisplayDate(
                   t.completedDate,
                   true
                 )} ${esc(t.completedTime || "")}</div>
@@ -7102,14 +7133,12 @@
                       <button type="button" data-tv-sub="${
                         t.id
                       }" data-tv-sub-id="${c.id}"
-                              class="w-full text-left flex items-center gap-2 px-2.5 py-2 rounded-2xl border transition active:scale-[0.99] ${
-                                cst.cardClass
-                              }">
+                              class="w-full text-left flex items-center gap-2 px-2.5 py-2 rounded-2xl border bg-black/20 border-white/20 text-white transition active:scale-[0.99]">
                         <span class="text-sm shrink-0">${cst.icon}</span>
                         <span class="flex-1 text-xs font-semibold break-words ${
                           Number(c.status) === 2
-                            ? "line-through text-cream-500"
-                            : "text-cream-800"
+                            ? "line-through opacity-70"
+                            : ""
                         }">${esc(c.text)}</span>
                         <span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded-lg shrink-0 ${
                           cst.badgeClass
@@ -7131,7 +7160,7 @@
                     .filter(Boolean)
                     .map(
                       (m) => `
-                    <div class="text-xs bg-white/75 rounded-xl px-2.5 py-1.5 text-cream-700 border border-cream-200/70 break-words">📝 ${esc(
+                    <div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 text-white border border-white/20 break-words">📝 ${esc(
                       m
                     )}</div>
                   `
@@ -15607,11 +15636,11 @@
       // 10. 期間移動・今日スクロール・初期イベント登録・起動処理
       // =========================================================================
       function scrollToTodayInMain() {
-        requestAnimationFrame(() => {
+        const doScroll = () => {
           const main = document.getElementById("main-content");
           if (!main) return;
           if (state.calTab === "day1" || state.calTab === "day4") {
-            main.scrollTo({ top: 0, behavior: "smooth" });
+            main.scrollTop = 0;
             return;
           }
           const todayEl = main.querySelector('[data-is-today="true"]');
@@ -15623,11 +15652,15 @@
               (elRect.top - mainRect.top) -
               main.clientHeight / 2 +
               elRect.height / 2;
-            main.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+            main.scrollTop = Math.max(0, targetTop);
           } else {
-            main.scrollTo({ top: 0, behavior: "smooth" });
+            main.scrollTop = 0;
           }
+        };
+        requestAnimationFrame(() => {
+          requestAnimationFrame(doScroll);
         });
+        setTimeout(doScroll, 120);
       }
 
       function shiftPeriod(dir) {
@@ -15736,10 +15769,10 @@
           btn.onclick = () => {
             state.calTab = btn.dataset.calTab;
             state.mainNav = "calendar";
+            state.focusDate = getTodayStr();
+            infiniteCal.forceJump = true;
             renderApp();
-            if (state.focusDate === getTodayStr()) {
-              scrollToTodayInMain();
-            }
+            scrollToTodayInMain();
           };
         });
 
