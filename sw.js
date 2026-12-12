@@ -1,4 +1,4 @@
-const CACHE_NAME = "creamlife-cache-v3";
+const CACHE_NAME = "creamlife-cache-v4";
 const APP_SHELL = ["./", "./index.html", "./manifest.json"];
 
 // インストール時にアプリ本体を端末にキャッシュ
