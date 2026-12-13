@@ -4700,15 +4700,69 @@
         };
       }
 
+      function getActivityItemPhotos(item) {
+        if (!item || !Array.isArray(item.activityItems)) return [];
+        const out = [];
+        item.activityItems.forEach((ai) => {
+          if (!ai || !Array.isArray(ai.photos)) return;
+          ai.photos.forEach((ph) => {
+            if (!out.includes(ph)) out.push(ph);
+          });
+        });
+        return out;
+      }
+
+      function getCombinedPhotosForItem(item) {
+        const base = Array.isArray(item && item.photos) ? item.photos : [];
+        const extra = getActivityItemPhotos(item);
+        const out = [...base];
+        extra.forEach((ph) => {
+          const srcA =
+            typeof ph === "string"
+              ? ph
+              : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || "";
+          const exists = out.some((cur) => {
+            const srcB =
+              typeof cur === "string"
+                ? cur
+                : (cur && (cur.dataUrl || cur.src || cur.url || cur.image)) ||
+                  "";
+            return srcA && srcB && srcA === srcB;
+          });
+          if (!exists) out.push(ph);
+        });
+        return out;
+      }
+
+      function getActivityContentLines(item) {
+        if (!item || !Array.isArray(item.activityItems)) return [];
+        return item.activityItems
+          .map((ai) => {
+            if (!ai || typeof ai !== "object") return "";
+            const meta =
+              typeof getActivityMeta === "function"
+                ? getActivityMeta(ai.type || item.type || "other")
+                : { icon: "✨", label: "" };
+            const text = String(ai.text || "").trim() || meta.label;
+            const locs = Array.isArray(ai.locations)
+              ? ai.locations.map((x) => String(x || "").trim()).filter(Boolean)
+              : [];
+            const locText = locs.length > 0 ? ` 📍${locs.join("・")}` : "";
+            return `${meta.icon} ${text}${locText}`.trim();
+          })
+          .filter(Boolean);
+      }
+
       function extractPhotosFromRecord(
         rec,
         fallbackDate = "",
         fallbackCatLabel = "",
         fallbackCatCls = ""
       ) {
-        if (!rec || !Array.isArray(rec.photos)) return [];
+        const photos = getCombinedPhotosForItem(rec);
+        if (photos.length === 0) return [];
         const dStr = rec.date || fallbackDate || "";
-        return rec.photos
+        return photos
           .map((ph, idx) => {
             const src =
               typeof ph === "string"
@@ -4854,7 +4908,7 @@
       }
 
       function renderCardPhotosHtml(item, sizeCls = "w-12 h-12") {
-        const list = Array.isArray(item && item.photos) ? item.photos : [];
+        const list = getCombinedPhotosForItem(item);
         const valid = list
           .map((ph) =>
             typeof ph === "string"
@@ -4880,36 +4934,6 @@
 
       function renderSheetCardPhotosHtml(item) {
         return renderCardPhotosHtml(item, "w-14 h-14");
-      }
-
-      function getDayPhotosList(dateStr) {
-        const rec = getDayRecords(dateStr);
-        const all = [
-          ...(rec.schedules || []),
-          ...(rec.todos || []),
-          ...(rec.completedTodos || []),
-          ...(rec.health || []),
-          ...(rec.money || []),
-          ...(rec.activity || []),
-        ];
-        const out = [];
-        all.forEach((item) => {
-          if (!item || !Array.isArray(item.photos)) return;
-          item.photos.forEach((ph) => {
-            const src =
-              typeof ph === "string"
-                ? ph
-                : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || "";
-            if (src) {
-              out.push({
-                src,
-                name: (ph && ph.name) || item.title || "写真",
-                date: dateStr,
-              });
-            }
-          });
-        });
-        return out;
       }
 
       function getCountdownsForDate(dateStr) {
@@ -6295,6 +6319,25 @@
                   );
                 });
             }
+
+            if (Array.isArray(a.activityItems) && a.activityItems.length > 0) {
+              a.activityItems.forEach((ai) => {
+                if (!ai || typeof ai !== "object") return;
+                const am = getActivityMeta(ai.type || a.type);
+                const text = String(ai.text || "").trim() || am.label;
+                const locs = Array.isArray(ai.locations)
+                  ? ai.locations
+                      .map((x) => String(x || "").trim())
+                      .filter(Boolean)
+                  : [];
+                const locStr =
+                  locs.length > 0 ? ` 📍${esc(locs.join("・"))}` : "";
+                if (text || locStr) {
+                  lines.push(`${am.icon}${esc(text)}${locStr}`);
+                }
+              });
+            }
+
             (a.memos || []).forEach((memo, idx) => {
               if (memo && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(memo)}`);
@@ -7119,6 +7162,44 @@
                                     .join("")
                                 : ""
                             }
+
+                            ${
+                              Array.isArray(a.activityItems) &&
+                              a.activityItems.length > 0
+                                ? a.activityItems
+                                    .filter(
+                                      (ai) =>
+                                        ai &&
+                                        (ai.text ||
+                                          (ai.locations &&
+                                            ai.locations.length > 0))
+                                    )
+                                    .map((ai) => {
+                                      const am = getActivityMeta(
+                                        ai.type || a.type
+                                      );
+                                      const locs = Array.isArray(ai.locations)
+                                        ? ai.locations
+                                            .map((x) => String(x || "").trim())
+                                            .filter(Boolean)
+                                        : [];
+                                      const locText =
+                                        locs.length > 0
+                                          ? ` 📍${esc(locs.join("・"))}`
+                                          : "";
+                                      return `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">${
+                                        am.icon
+                                      } ${esc(
+                                        ai.text || am.label
+                                      )}${locText}</div>`;
+                                    })
+                                    .join("")
+                                : ""
+                            }
+
+
+
+
                             ${(a.memos || [])
                               .filter(Boolean)
                               .map(
@@ -7969,6 +8050,45 @@
 
 
 
+                              ${
+                                Array.isArray(a.activityItems) &&
+                                a.activityItems.length > 0
+                                  ? `
+                                <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
+                                  ${a.activityItems
+                                    .filter(
+                                      (ai) =>
+                                        ai &&
+                                        (ai.text ||
+                                          (ai.locations &&
+                                            ai.locations.length > 0))
+                                    )
+                                    .map((ai) => {
+                                      const am = getActivityMeta(
+                                        ai.type || a.type
+                                      );
+                                      const locs = Array.isArray(ai.locations)
+                                        ? ai.locations
+                                            .map((x) => String(x || "").trim())
+                                            .filter(Boolean)
+                                        : [];
+                                      const locText =
+                                        locs.length > 0
+                                          ? ` <span class="text-[11px] opacity-85">📍${esc(
+                                              locs.join("・")
+                                            )}</span>`
+                                          : "";
+                                      return `<div class="text-xs break-words whitespace-pre-wrap">${
+                                        am.icon
+                                      } ${esc(
+                                        ai.text || am.label
+                                      )}${locText}</div>`;
+                                    })
+                                    .join("")}
+                                </div>
+                              `
+                                  : ""
+                              }
                               ${(a.memos || [])
                                 .filter(Boolean)
                                 .map(
@@ -7978,17 +8098,7 @@
                                     )}</div>`
                                 )
                                 .join("")}
-                        ${
-                          Array.isArray(a.photos) && a.photos.length > 0
-                            ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${a.photos
-                                .map(
-                                  (ph) =>
-                                    `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-cream-200 shrink-0" />`
-                                )
-                                .join("")}</div>`
-                            : ""
-                        }
-
+                              ${renderCardPhotosHtml(a, "w-12 h-12")}
 
                               ${
                                 a.type === "study"
@@ -8711,6 +8821,58 @@
                             `
                                 : ""
                             }
+
+                            ${
+                              Array.isArray(a.activityItems) &&
+                              a.activityItems.length > 0
+                                ? `
+                                <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
+                                  ${a.activityItems
+                                    .filter(
+                                      (ai) =>
+                                        ai &&
+                                        (ai.text ||
+                                          (ai.locations &&
+                                            ai.locations.length > 0))
+                                    )
+                                    .map((ai) => {
+                                      const am = getActivityMeta(
+                                        ai.type || a.type
+                                      );
+                                      const locs = Array.isArray(ai.locations)
+                                        ? ai.locations
+                                            .map((x) => String(x || "").trim())
+                                            .filter(Boolean)
+                                        : [];
+                                      const locText =
+                                        locs.length > 0
+                                          ? ` <span class="text-[11px] opacity-85">📍${esc(
+                                              locs.join("・")
+                                            )}</span>`
+                                          : "";
+                                      return `<div class="text-xs break-words whitespace-pre-wrap">${
+                                        am.icon
+                                      } ${esc(
+                                        ai.text || am.label
+                                      )}${locText}</div>`;
+                                    })
+                                    .join("")}
+                                </div>
+                              `
+                                : ""
+                            }
+                              ${(a.memos || [])
+                                .filter(Boolean)
+                                .map(
+                                  (m) =>
+                                    `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                      m
+                                    )}</div>`
+                                )
+                                .join("")}
+                              ${renderCardPhotosHtml(a, "w-12 h-12")}
+
+
                             ${(a.memos || [])
                               .filter(Boolean)
                               .map(
@@ -8879,28 +9041,7 @@
       }
 
       function renderSheetCardPhotosHtml(item) {
-        const list = Array.isArray(item && item.photos) ? item.photos : [];
-        const valid = list
-          .map((ph) =>
-            typeof ph === "string"
-              ? ph
-              : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || ""
-          )
-          .filter(Boolean);
-        if (valid.length === 0) return "";
-        return `
-            <div class="flex gap-1.5 overflow-x-auto no-scrollbar mt-1.5">
-              ${valid
-                .map(
-                  (src, idx) => `
-                <img src="${src}" alt="${esc((item && item.title) || "写真")} ${
-                    idx + 1
-                  }" class="w-14 h-14 rounded-xl object-cover border border-white/80 bg-white shrink-0" />
-              `
-                )
-                .join("")}
-            </div>
-          `;
+        return renderCardPhotosHtml(item, "w-14 h-14");
       }
 
       function renderRecordPhotosStripHtml(item, lightBg = true) {
@@ -13069,8 +13210,19 @@
       }
 
       function getRecordPhotoSrcList(rec) {
-        if (!rec || !Array.isArray(rec.photos)) return [];
-        return rec.photos
+        if (!rec) return [];
+        const rawList =
+          typeof getCombinedPhotosForItem === "function"
+            ? getCombinedPhotosForItem(rec)
+            : [
+                ...(Array.isArray(rec.photos) ? rec.photos : []),
+                ...(Array.isArray(rec.activityItems)
+                  ? rec.activityItems.flatMap((ai) =>
+                      ai && Array.isArray(ai.photos) ? ai.photos : []
+                    )
+                  : []),
+              ];
+        return rawList
           .map((ph) =>
             typeof ph === "string"
               ? ph
@@ -14109,6 +14261,59 @@
                                               `
                                                   : ""
                                               }
+
+                                              ${
+                                                Array.isArray(
+                                                  a.activityItems
+                                                ) && a.activityItems.length > 0
+                                                  ? `
+                                                <div class="bg-cream-50 rounded-xl p-2 border border-cream-200/80 space-y-1">
+                                                  ${a.activityItems
+                                                    .filter(
+                                                      (ai) =>
+                                                        ai &&
+                                                        (ai.text ||
+                                                          (ai.locations &&
+                                                            ai.locations
+                                                              .length > 0))
+                                                    )
+                                                    .map((ai) => {
+                                                      const am =
+                                                        getActivityMeta(
+                                                          ai.type || a.type
+                                                        );
+                                                      const locs =
+                                                        Array.isArray(
+                                                          ai.locations
+                                                        )
+                                                          ? ai.locations
+                                                              .map((x) =>
+                                                                String(
+                                                                  x || ""
+                                                                ).trim()
+                                                              )
+                                                              .filter(Boolean)
+                                                          : [];
+                                                      const locHtml =
+                                                        locs.length > 0
+                                                          ? ` <span class="text-[10.5px] text-cream-600">📍${esc(
+                                                              locs.join("・")
+                                                            )}</span>`
+                                                          : "";
+                                                      return `<div class="text-[11px] text-cream-800 break-words whitespace-pre-wrap">${
+                                                        am.icon
+                                                      } ${esc(
+                                                        ai.text || am.label
+                                                      )}${locHtml}</div>`;
+                                                    })
+                                                    .join("")}
+                                                </div>
+                                              `
+                                                  : ""
+                                              }
+
+
+
                                               ${(a.memos || [])
                                                 .filter(Boolean)
                                                 .map(
@@ -15699,17 +15904,22 @@
           { kind: "money", list: state.data.moneyLogs || [] },
           { kind: "activity", list: state.data.activityLogs || [] },
         ];
+        const matchesSrc = (ph) =>
+          (typeof ph === "string"
+            ? ph
+            : ph && (ph.dataUrl || ph.src || ph.url || ph.image)) === targetSrc;
+
         for (const g of groups) {
           for (const rec of g.list) {
-            if (!Array.isArray(rec.photos)) continue;
-            const hit = rec.photos.some(
-              (ph) =>
-                (typeof ph === "string"
-                  ? ph
-                  : ph && (ph.dataUrl || ph.src || ph.url || ph.image)) ===
-                targetSrc
-            );
-            if (hit) {
+            const hitMain =
+              Array.isArray(rec.photos) && rec.photos.some(matchesSrc);
+            const hitActItem =
+              Array.isArray(rec.activityItems) &&
+              rec.activityItems.some(
+                (ai) =>
+                  ai && Array.isArray(ai.photos) && ai.photos.some(matchesSrc)
+              );
+            if (hitMain || hitActItem) {
               const catMeta = getPhotoCategoryMeta(g.kind, rec);
               return {
                 kind: g.kind,
@@ -15735,40 +15945,105 @@
           { kind: "activity", list: state.data.activityLogs || [] },
         ];
 
+        const pushEntry = (
+          ph,
+          rec,
+          gKind,
+          catMeta,
+          idSuffix,
+          extraText = "",
+          extraLocs = []
+        ) => {
+          const src =
+            typeof ph === "string"
+              ? ph
+              : ph && (ph.dataUrl || ph.src || ph.url || ph.image);
+          if (!src) return;
+          const id = (ph && ph.id) || `${gKind}_${rec.id}_${idSuffix}`;
+          if (seen.has(src + "_" + id)) return;
+          seen.add(src + "_" + id);
+
+          const recLocs = Array.isArray(rec.locations)
+            ? rec.locations.filter(Boolean)
+            : rec.location
+            ? [rec.location]
+            : [];
+          const mergedLocs = Array.from(
+            new Set([...extraLocs.filter(Boolean), ...recLocs])
+          );
+          const baseMemos = Array.isArray(rec.memos)
+            ? rec.memos.filter(Boolean)
+            : rec.memo
+            ? [rec.memo]
+            : [];
+          const combinedMemo = [
+            ...(extraText ? [`内容: ${extraText}`] : []),
+            ...baseMemos,
+          ].join(" / ");
+
+          out.push({
+            id,
+            dataUrl: src,
+            name: (ph && ph.name) || extraText || rec.title || catMeta.label,
+            date: rec.date || "",
+            title: extraText || rec.title || "",
+            location: mergedLocs.join("・"),
+            memo: combinedMemo,
+            catKey: catMeta.key,
+            catLabel: catMeta.label,
+            catCls: catMeta.cls,
+            recKind: gKind,
+            recId: rec.id,
+          });
+        };
+
         groups.forEach((g) => {
           g.list.forEach((rec) => {
-            if (!Array.isArray(rec.photos)) return;
             const catMeta = getPhotoCategoryMeta(g.kind, rec);
-            rec.photos.forEach((ph, idx) => {
-              const src =
-                typeof ph === "string"
-                  ? ph
-                  : ph && (ph.dataUrl || ph.src || ph.url || ph.image);
-              if (!src) return;
-              const id = (ph && ph.id) || `${g.kind}_${rec.id}_${idx}`;
-              if (seen.has(src + "_" + id)) return;
-              seen.add(src + "_" + id);
-              out.push({
-                id,
-                dataUrl: src,
-                name: (ph && ph.name) || rec.title || catMeta.label,
-                date: rec.date || "",
-                title: rec.title || "",
-                location:
-                  rec.location ||
-                  (Array.isArray(rec.locations)
-                    ? rec.locations.filter(Boolean).join("・")
-                    : ""),
-                memo: Array.isArray(rec.memos)
-                  ? rec.memos.filter(Boolean).join(" / ")
-                  : rec.memo || "",
-                catKey: catMeta.key,
-                catLabel: catMeta.label,
-                catCls: catMeta.cls,
-                recKind: g.kind,
-                recId: rec.id,
+            if (Array.isArray(rec.photos)) {
+              rec.photos.forEach((ph, idx) => {
+                pushEntry(ph, rec, g.kind, catMeta, idx);
               });
-            });
+            }
+            if (Array.isArray(rec.activityItems)) {
+              rec.activityItems.forEach((ai, aIdx) => {
+                if (!ai || !Array.isArray(ai.photos)) return;
+                const aiMeta =
+                  g.kind === "activity" && ai.type
+                    ? (() => {
+                        const am =
+                          typeof getActivityMeta === "function"
+                            ? getActivityMeta(ai.type)
+                            : null;
+                        return am
+                          ? {
+                              key: ai.type,
+                              label: `${am.icon} ${am.label}`,
+                              cls: am.cardClass || catMeta.cls,
+                            }
+                          : catMeta;
+                      })()
+                    : catMeta;
+                const aiLocs = Array.isArray(ai.locations)
+                  ? ai.locations
+                      .map((x) => String(x || "").trim())
+                      .filter(Boolean)
+                  : ai.location
+                  ? [String(ai.location).trim()]
+                  : [];
+                ai.photos.forEach((ph, pIdx) => {
+                  pushEntry(
+                    ph,
+                    rec,
+                    g.kind,
+                    aiMeta,
+                    `ai${aIdx}_${pIdx}`,
+                    String(ai.text || "").trim(),
+                    aiLocs
+                  );
+                });
+              });
+            }
           });
         });
 
@@ -21686,22 +21961,7 @@
                     }))
                     .filter((mi) => mi.text || mi.slot)
                 : [];
-              const mergedMemos = [
-                ...cleanMemos,
-                ...cleanActItems.map((ai) => {
-                  const locSuffix =
-                    ai.locations && ai.locations.length > 0
-                      ? ` 📍${ai.locations.join("・")}`
-                      : "";
-                  return `${getActivityMeta(ai.type).icon} ${
-                    ai.text || getActivityMeta(ai.type).label
-                  }${locSuffix}`;
-                }),
-              ];
-              const mergedMemoShows = [
-                ...cleanMemoShows,
-                ...cleanActItems.map(() => true),
-              ];
+
               const ovFields = {
                 title: Boolean(form.ov.title),
                 duration: Boolean(form.ov.duration),
@@ -21711,19 +21971,12 @@
                 mealItems: cleanTypes.includes("meal")
                   ? Boolean(form.ov.mealItems)
                   : false,
-                memoShows: mergedMemoShows,
+                memoShows: cleanMemoShows,
               };
               const autoTitle =
                 form.title.trim() ||
                 cleanActItems[0]?.text ||
                 cleanTypes.map((tp) => getActivityMeta(tp).label).join("・");
-
-              const combinedPhotos = [...(form.photos || [])];
-              cleanActItems.forEach((ai) => {
-                (ai.photos || []).forEach((ph) => {
-                  if (!combinedPhotos.includes(ph)) combinedPhotos.push(ph);
-                });
-              });
 
               const record = {
                 id: isEdit ? editId : uid(),
@@ -21740,14 +21993,14 @@
                 activityItems: cleanActItems,
                 mealItems: cleanMealItems,
                 color: form.color,
-                memos: mergedMemos,
+                memos: cleanMemos,
                 syllabusSubjectId: existing?.syllabusSubjectId || "",
                 syllabusTopicId: existing?.syllabusTopicId || "",
                 showInOverview: Object.values(ovFields).some((v) =>
                   Array.isArray(v) ? v.some(Boolean) : Boolean(v)
                 ),
                 overviewFields: ovFields,
-                photos: combinedPhotos,
+                photos: Array.isArray(form.photos) ? [...form.photos] : [],
                 favoriteFolder: form.favoriteFolder || "お気に入り",
               };
               upsertArray(state.data.activityLogs, record, isEdit);
@@ -22176,22 +22429,36 @@
           { type: "activity", list: d.activityLogs || [] },
         ];
         const out = [];
+        const seenSrc = new Set();
+
+        const pushPhoto = (ph, rec, gType, fallbackIdx) => {
+          const src = getPhotoImageSrc(ph);
+          if (!src || seenSrc.has(src)) return;
+          seenSrc.add(src);
+          out.push({
+            id: (ph && ph.id) || `${gType}_${rec.id}_${fallbackIdx}`,
+            src,
+            name: (ph && ph.name) || rec.title || "写真",
+            date: rec.date || "",
+            recType: gType,
+            recId: rec.id,
+            recTitle: rec.title || "",
+          });
+        };
+
         groups.forEach((g) => {
           g.list.forEach((rec) => {
-            if (!Array.isArray(rec.photos)) return;
-            rec.photos.forEach((ph, idx) => {
-              const src = getPhotoImageSrc(ph);
-              if (!src) return;
-              out.push({
-                id: (ph && ph.id) || `${g.type}_${rec.id}_${idx}`,
-                src,
-                name: (ph && ph.name) || rec.title || "写真",
-                date: rec.date || "",
-                recType: g.type,
-                recId: rec.id,
-                recTitle: rec.title || "",
+            if (Array.isArray(rec.photos)) {
+              rec.photos.forEach((ph, idx) => pushPhoto(ph, rec, g.type, idx));
+            }
+            if (Array.isArray(rec.activityItems)) {
+              rec.activityItems.forEach((ai, aIdx) => {
+                if (!ai || !Array.isArray(ai.photos)) return;
+                ai.photos.forEach((ph, pIdx) =>
+                  pushPhoto(ph, rec, g.type, `ai${aIdx}_${pIdx}`)
+                );
               });
-            });
+            }
           });
         });
         return out;
