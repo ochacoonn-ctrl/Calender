@@ -2422,13 +2422,15 @@
             .filter((item) => {
               if (typeof item === "string") return item.length > 0;
               if (item && typeof item === "object") {
-                if (
-                  "dataUrl" in item &&
-                  !item.dataUrl &&
-                  !item.url &&
-                  !item.src
-                ) {
-                  return false;
+                const hasUrl = Boolean(
+                  item.url ||
+                    (typeof item.dataUrl === "string" &&
+                      item.dataUrl.startsWith("http")) ||
+                    (typeof item.src === "string" &&
+                      item.src.startsWith("http"))
+                );
+                if ("dataUrl" in item || "url" in item || "src" in item) {
+                  return hasUrl;
                 }
               }
               return item !== undefined && item !== null;
@@ -2439,6 +2441,13 @@
           for (const [k, v] of Object.entries(val)) {
             if (k === "" || v === undefined || typeof v === "function")
               continue;
+            if (
+              k === "dataUrl" &&
+              typeof v === "string" &&
+              v.startsWith("data:")
+            ) {
+              continue;
+            }
             out[k] = stripInlineDataUrlsForFirestore(v);
           }
           return out;
@@ -2446,10 +2455,12 @@
         return val;
       }
 
-      function sanitizeForFirestore(obj) {
+      function sanitizeForFirestore(obj, allowHttpPhotosOnly = true) {
         try {
           const plain = JSON.parse(JSON.stringify(obj || {}));
-          return stripInlineDataUrlsForFirestore(plain);
+          return allowHttpPhotosOnly
+            ? stripInlineDataUrlsForFirestore(plain)
+            : plain;
         } catch (e) {
           return {};
         }
@@ -2469,10 +2480,11 @@
             }
           } catch (e) {}
 
+          let uploadedData = baseData;
           if (isCloudinaryConfigured()) {
             try {
               fbState.statusText = "写真をクラウドへ送信中...";
-              baseData = await uploadAllPhotosInDataToCloudinary(
+              uploadedData = await uploadAllPhotosInDataToCloudinary(
                 fbState.syncId,
                 baseData
               );
@@ -2481,7 +2493,12 @@
             }
           }
 
-          state.data = normalizeLoadedData(stripDeletedFromData(baseData));
+          // 端末内（localStorage / IndexedDB / state.data）には未送信の dataUrl 写真も含めて保持する
+          const localMergedData = normalizeLoadedData(
+            stripDeletedFromData(mergeAppStateSafely(state.data, uploadedData))
+          );
+          state.data = localMergedData;
+
           const nowTs = Date.now();
           lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
 
@@ -2494,14 +2511,34 @@
           } catch (e) {}
           writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
 
-          const cleanPayload = sanitizeForFirestore(state.data);
-          await docRef.set({
-            data: cleanPayload,
-            updatedAt: lastSavedAt,
-          });
-          fbState.statusText = `クラウド保存済み (${formatSavedTime(
-            lastSavedAt
-          )})`;
+          // Firestore には Cloudinary 化済みのデータ（data: 除外済み）を送信
+          const firestorePayload = sanitizeForFirestore(uploadedData, true);
+          try {
+            await docRef.set({
+              data: firestorePayload,
+              updatedAt: lastSavedAt,
+            });
+            fbState.statusText = `クラウド保存済み (${formatSavedTime(
+              lastSavedAt
+            )})`;
+          } catch (setErr) {
+            if (setErr && setErr.code === "invalid-argument") {
+              // 念のためサイズ超過・特殊フィールド対策で再整形して再試行
+              const compactPayload = sanitizeForFirestore(
+                firestorePayload,
+                true
+              );
+              await docRef.set({
+                data: compactPayload,
+                updatedAt: lastSavedAt,
+              });
+              fbState.statusText = `クラウド保存済み (${formatSavedTime(
+                lastSavedAt
+              )})`;
+            } else {
+              throw setErr;
+            }
+          }
         } catch (err) {
           console.warn("Firestore push failed:", err);
           const codeOrMsg =
