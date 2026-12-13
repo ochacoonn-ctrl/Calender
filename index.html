@@ -2008,6 +2008,85 @@
         return json.secure_url || json.url || "";
       }
 
+      function sanitizeForFirestore(obj) {
+        try {
+          return JSON.parse(JSON.stringify(obj));
+        } catch (e) {
+          return {};
+        }
+      }
+
+      async function pushToFirestoreNow() {
+        if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
+        try {
+          fbState.syncing = true;
+          const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
+
+          let baseData = stripDeletedFromData(state.data);
+          try {
+            const curSnap = await docRef.get();
+            if (curSnap.exists && curSnap.data()?.data) {
+              baseData = mergeAppStateSafely(baseData, curSnap.data().data);
+            }
+          } catch (e) {}
+
+          if (isCloudinaryConfigured()) {
+            try {
+              fbState.statusText = "写真をクラウドへ送信中...";
+              baseData = await uploadAllPhotosInDataToCloudinary(
+                fbState.syncId,
+                baseData
+              );
+            } catch (photoErr) {
+              console.warn("Cloudinary upload warning:", photoErr);
+            }
+          }
+
+          state.data = normalizeLoadedData(stripDeletedFromData(baseData));
+          const nowTs = Date.now();
+          lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
+
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+            localStorage.setItem(
+              STORAGE_META_KEY,
+              JSON.stringify({ updatedAt: lastSavedAt })
+            );
+          } catch (e) {}
+          writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
+
+          const cleanPayload = sanitizeForFirestore(state.data);
+          await docRef.set({
+            data: cleanPayload,
+            updatedAt: lastSavedAt,
+          });
+          fbState.statusText = `クラウド保存済み (${formatSavedTime(
+            lastSavedAt
+          )})`;
+        } catch (err) {
+          console.warn("Firestore push failed:", err);
+          const codeOrMsg =
+            err && (err.code || err.message)
+              ? ` (${String(err.code || err.message).slice(0, 36)})`
+              : "";
+          fbState.statusText = `クラウド保存保留中${codeOrMsg}`;
+        } finally {
+          fbState.syncing = false;
+          if (state.mainNav === "settings") renderApp();
+        }
+      }
+
+      async function uploadPhotosListToCloudinary(syncId, list) {
+        if (!Array.isArray(list) || list.length === 0) return [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+          next.push(
+            await uploadPhotoEntryToCloudinaryIfNeeded(syncId, list[i])
+          );
+        }
+        return next;
+      }
+
       async function uploadPhotoEntryToCloudinaryIfNeeded(syncId, ph) {
         if (!ph || !isCloudinaryConfigured()) return ph;
         const folder = `creamlife/${syncId || "shared"}`;
@@ -2022,7 +2101,13 @@
 
         if (typeof ph === "object") {
           const existingUrl =
-            ph.url ||
+            (typeof ph.url === "string" && ph.url.startsWith("http")
+              ? ph.url
+              : "") ||
+            (typeof ph.secure_url === "string" &&
+            ph.secure_url.startsWith("http")
+              ? ph.secure_url
+              : "") ||
             (typeof ph.dataUrl === "string" && ph.dataUrl.startsWith("http")
               ? ph.dataUrl
               : "") ||
@@ -2030,31 +2115,30 @@
               ? ph.src
               : "");
           if (existingUrl) {
-            return { ...ph, url: existingUrl, dataUrl: existingUrl };
+            return {
+              ...ph,
+              url: existingUrl,
+              dataUrl: existingUrl,
+              src: existingUrl,
+            };
           }
 
-          const raw = ph.dataUrl || ph.src || ph.image || "";
+          const raw = ph.dataUrl || ph.src || ph.image || ph.url || "";
           if (!raw || !String(raw).startsWith("data:")) return ph;
 
           const blob = syncDataUrlToBlob(raw);
           if (!blob) return ph;
           const url = await uploadBlobToCloudinary(blob, folder);
           if (!url) return ph;
-          return { ...ph, url, dataUrl: url };
+          return {
+            ...ph,
+            url,
+            dataUrl: url,
+            src: url,
+          };
         }
 
         return ph;
-      }
-
-      async function uploadPhotosListToCloudinary(syncId, list) {
-        if (!Array.isArray(list) || list.length === 0) return [];
-        const next = [];
-        for (let i = 0; i < list.length; i++) {
-          next.push(
-            await uploadPhotoEntryToCloudinaryIfNeeded(syncId, list[i])
-          );
-        }
-        return next;
       }
 
       async function uploadAllPhotosInDataToCloudinary(syncId, rawData) {
