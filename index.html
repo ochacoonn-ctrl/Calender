@@ -2182,81 +2182,101 @@
         if (state.mainNav === "settings") renderApp();
       }
 
-      // 配列データを id ベースで消さずに合体（新しい updatedAt 側を優先しつつ、片方にしかない記録は残す）
-      function mergeRecordsById(localArr, remoteArr) {
-        const map = new Map();
-        (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
-          if (item && item.id) {
-            map.set(item.id, JSON.parse(JSON.stringify(item)));
-          }
-        });
-        (Array.isArray(localArr) ? localArr : []).forEach((item) => {
-          if (!item || !item.id) return;
-          const prev = map.get(item.id);
-          if (!prev) {
-            map.set(item.id, JSON.parse(JSON.stringify(item)));
-          } else {
-            const lTs = Number(item.updatedAt || item.savedAt) || 0;
-            const rTs = Number(prev.updatedAt || prev.savedAt) || 0;
-            if (lTs >= rTs) {
-              map.set(item.id, JSON.parse(JSON.stringify(item)));
-            }
-          }
-        });
-        return Array.from(map.values());
-      }
-
       const DELETED_IDS_KEY = "creamlife_deleted_ids_v1";
 
       function getDeletedRecordIds() {
         try {
           const raw = localStorage.getItem(DELETED_IDS_KEY);
           const arr = raw ? JSON.parse(raw) : [];
-          return new Set(Array.isArray(arr) ? arr : []);
+          return new Set(Array.isArray(arr) ? arr.map(String) : []);
         } catch (e) {
           return new Set();
         }
       }
 
       function markRecordAsDeleted(id) {
-        if (!id) return;
+        if (id === undefined || id === null || id === "") return;
         const set = getDeletedRecordIds();
         set.add(String(id));
         try {
           localStorage.setItem(
             DELETED_IDS_KEY,
-            JSON.stringify(Array.from(set).slice(-2000))
+            JSON.stringify(Array.from(set).slice(-3000))
           );
         } catch (e) {}
       }
 
+      function stripDeletedFromArray(arr, deletedSet) {
+        if (!Array.isArray(arr)) return [];
+        const dSet = deletedSet || getDeletedRecordIds();
+        return arr.filter((item) => {
+          if (!item || typeof item !== "object") return true;
+          if (item.id !== undefined && item.id !== null) {
+            return !dSet.has(String(item.id));
+          }
+          return true;
+        });
+      }
+
+      function stripDeletedFromData(rawData) {
+        const dSet = getDeletedRecordIds();
+        const cloned = JSON.parse(JSON.stringify(rawData || {}));
+        const arrayKeys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+          "photoLogs",
+          "photos",
+          "studySyllabus",
+          "dailyTasks",
+        ];
+        for (const k of arrayKeys) {
+          if (Array.isArray(cloned[k])) {
+            cloned[k] = stripDeletedFromArray(cloned[k], dSet);
+          }
+        }
+        if (cloned.timetable && Array.isArray(cloned.timetable.routines)) {
+          cloned.timetable.routines = stripDeletedFromArray(
+            cloned.timetable.routines,
+            dSet
+          );
+        }
+        return cloned;
+      }
+
+      // 配列データを id ベースで消さずに合体（削除済みIDは除外・新しい updatedAt 側を優先）
       function mergeRecordsById(localArr, remoteArr) {
         const deletedSet = getDeletedRecordIds();
         const map = new Map();
+
         (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
-          if (item && item.id && !deletedSet.has(String(item.id))) {
-            map.set(item.id, JSON.parse(JSON.stringify(item)));
-          }
+          if (!item || !item.id || deletedSet.has(String(item.id))) return;
+          map.set(String(item.id), JSON.parse(JSON.stringify(item)));
         });
+
         (Array.isArray(localArr) ? localArr : []).forEach((item) => {
           if (!item || !item.id || deletedSet.has(String(item.id))) return;
-          const prev = map.get(item.id);
+          const key = String(item.id);
+          const prev = map.get(key);
           if (!prev) {
-            map.set(item.id, JSON.parse(JSON.stringify(item)));
+            map.set(key, JSON.parse(JSON.stringify(item)));
           } else {
             const lTs = Number(item.updatedAt || item.savedAt) || 0;
             const rTs = Number(prev.updatedAt || prev.savedAt) || 0;
             if (lTs >= rTs) {
-              map.set(item.id, JSON.parse(JSON.stringify(item)));
+              map.set(key, JSON.parse(JSON.stringify(item)));
             }
           }
         });
+
         return Array.from(map.values());
       }
 
       function mergeAppStateSafely(localData, remoteData) {
-        const loc = normalizeLoadedData(localData || {});
-        const rem = normalizeLoadedData(remoteData || {});
+        const loc = normalizeLoadedData(stripDeletedFromData(localData || {}));
+        const rem = normalizeLoadedData(stripDeletedFromData(remoteData || {}));
         const merged = {
           ...rem,
           ...loc,
@@ -2309,7 +2329,7 @@
             ...(loc.customColorNames || {}),
           },
         };
-        return normalizeLoadedData(merged);
+        return normalizeLoadedData(stripDeletedFromData(merged));
       }
 
       function countTotalEntries(d) {
@@ -2326,6 +2346,7 @@
 
       async function pullFromFirestoreIfNewer(forceNotify = false) {
         if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
+        if (fbState.syncing) return;
         try {
           fbState.syncing = true;
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
@@ -2337,12 +2358,12 @@
             const localTs = Number(lastSavedAt) || 0;
 
             if (remote.data) {
+              const cleanedRemote = stripDeletedFromData(remote.data);
               const localCount = countTotalEntries(state.data);
-              const remoteCount = countTotalEntries(remote.data);
+              const remoteCount = countTotalEntries(cleanedRemote);
 
-              // クラウドにデータがあり、かつ端末が空またはクラウドが新しい場合は合体して反映
               if (remoteTs > localTs || (localCount === 0 && remoteCount > 0)) {
-                state.data = mergeAppStateSafely(state.data, remote.data);
+                state.data = mergeAppStateSafely(state.data, cleanedRemote);
                 lastSavedAt = Math.max(remoteTs, localTs || Date.now());
                 try {
                   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
@@ -2356,13 +2377,14 @@
                   lastSavedAt
                 )})`;
                 renderApp();
-                showToast("クラウドのデータを反映しました☁️");
+                if (forceNotify) {
+                  showToast("クラウドのデータを反映しました☁️");
+                }
                 return;
               }
             }
 
-            // 端末側に記録があるのにクラウドが空・古い場合のみ送信
-            if (countTotalEntries(state.data) > 0 && localTs >= remoteTs) {
+            if (localTs >= remoteTs) {
               await pushToFirestoreNow();
               if (forceNotify) {
                 showToast("端末のデータをクラウドへ保存しました☁️");
@@ -2375,7 +2397,7 @@
                 showToast("最新状態で同期済みです✨");
               }
             }
-          } else if (countTotalEntries(state.data) > 0) {
+          } else {
             await pushToFirestoreNow();
             if (forceNotify) {
               showToast("クラウドへ初回バックアップを保存しました☁️");
@@ -2396,24 +2418,27 @@
           fbState.syncing = true;
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
 
-          // 送信直前にクラウド側の最新も一度取得して、別端末の記録を消さないように合体
-          let baseData = state.data;
+          let baseData = stripDeletedFromData(state.data);
           try {
             const curSnap = await docRef.get();
             if (curSnap.exists && curSnap.data()?.data) {
-              baseData = mergeAppStateSafely(state.data, curSnap.data().data);
+              baseData = mergeAppStateSafely(baseData, curSnap.data().data);
             }
           } catch (e) {}
 
           if (isCloudinaryConfigured()) {
-            fbState.statusText = "写真をクラウドへ送信中...";
-            baseData = await uploadAllPhotosInDataToCloudinary(
-              fbState.syncId,
-              baseData
-            );
+            try {
+              fbState.statusText = "写真をクラウドへ送信中...";
+              baseData = await uploadAllPhotosInDataToCloudinary(
+                fbState.syncId,
+                baseData
+              );
+            } catch (photoErr) {
+              console.warn("Cloudinary upload warning:", photoErr);
+            }
           }
 
-          state.data = normalizeLoadedData(baseData);
+          state.data = normalizeLoadedData(stripDeletedFromData(baseData));
           const nowTs = Date.now();
           lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
 
@@ -2443,17 +2468,48 @@
       }
 
       function scheduleFirestorePush() {
-        if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
+        if (!fbState.syncId || !navigator.onLine) return;
         if (fbState.saveTimer) clearTimeout(fbState.saveTimer);
-        fbState.saveTimer = setTimeout(() => {
-          pushToFirestoreNow();
+        fbState.saveTimer = setTimeout(async () => {
+          if (!fbState.db && isFirebaseConfigured()) {
+            await initFirebaseBackground();
+          }
+          if (fbState.db && fbState.syncId) {
+            await pushToFirestoreNow();
+          }
         }, 1500);
       }
 
-      window.addEventListener("online", () => {
+      window.addEventListener("online", async () => {
         if (fbState.configured && fbState.syncId) {
-          if (!fbState.sdkLoaded) initFirebaseBackground();
-          else pullFromFirestoreIfNewer();
+          if (!fbState.sdkLoaded || !fbState.db) {
+            await initFirebaseBackground();
+          } else {
+            await pullFromFirestoreIfNewer();
+          }
+        }
+      });
+
+      document.addEventListener("visibilitychange", async () => {
+        if (
+          document.visibilityState === "visible" &&
+          fbState.configured &&
+          fbState.syncId &&
+          navigator.onLine
+        ) {
+          if (!fbState.sdkLoaded || !fbState.db) {
+            await initFirebaseBackground();
+          } else {
+            await pullFromFirestoreIfNewer();
+          }
+        }
+      });
+
+      window.addEventListener("focus", async () => {
+        if (fbState.configured && fbState.syncId && navigator.onLine) {
+          if (fbState.sdkLoaded && fbState.db) {
+            await pullFromFirestoreIfNewer();
+          }
         }
       });
 
@@ -3567,16 +3623,92 @@
         }
       }
 
+      function collectRecordIdsByType(rawData) {
+        const result = new Map();
+        const d = rawData || {};
+        const arrayKeys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+          "photoLogs",
+          "photos",
+          "studySyllabus",
+          "dailyTasks",
+        ];
+        for (const key of arrayKeys) {
+          const arr = Array.isArray(d[key]) ? d[key] : [];
+          for (const item of arr) {
+            if (
+              item &&
+              item.id !== undefined &&
+              item.id !== null &&
+              item.id !== ""
+            ) {
+              result.set(`${key}:${String(item.id)}`, String(item.id));
+            }
+          }
+        }
+        const routines = Array.isArray(d.timetable?.routines)
+          ? d.timetable.routines
+          : [];
+        for (const item of routines) {
+          if (
+            item &&
+            item.id !== undefined &&
+            item.id !== null &&
+            item.id !== ""
+          ) {
+            result.set(`routines:${String(item.id)}`, String(item.id));
+          }
+        }
+        return result;
+      }
+
+      function syncDeletedIdsFromDiff(prevData, nextData) {
+        if (typeof markRecordAsDeleted !== "function") return;
+        const prevMap = collectRecordIdsByType(prevData);
+        const nextMap = collectRecordIdsByType(nextData);
+        if (nextMap.size === 0 && prevMap.size > 0) return;
+
+        for (const [compositeKey, rawId] of prevMap.entries()) {
+          if (!nextMap.has(compositeKey)) {
+            markRecordAsDeleted(rawId);
+          }
+        }
+      }
+
       function saveAppData(data) {
+        const prevData =
+          typeof state !== "undefined" && state && state.data
+            ? state.data
+            : null;
+        let normalizedNext =
+          typeof normalizeLoadedData === "function"
+            ? normalizeLoadedData(data)
+            : data;
+
+        syncDeletedIdsFromDiff(prevData, normalizedNext);
+
+        if (typeof stripDeletedFromData === "function") {
+          normalizedNext = stripDeletedFromData(normalizedNext);
+        }
+
         const nowTs = Date.now();
-        lastSavedAt = nowTs;
+        lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
+
+        if (typeof state !== "undefined" && state) {
+          state.data = normalizedNext;
+        }
+
         let lsOk = false;
         try {
-          const json = JSON.stringify(data);
+          const json = JSON.stringify(normalizedNext);
           localStorage.setItem(STORAGE_KEY, json);
           localStorage.setItem(
             STORAGE_META_KEY,
-            JSON.stringify({ updatedAt: nowTs })
+            JSON.stringify({ updatedAt: lastSavedAt })
           );
           lsOk = true;
           localStorageAvailable = true;
@@ -3584,7 +3716,7 @@
           console.error("localStorage save failed:", e);
           localStorageAvailable = false;
         }
-        writeToIndexedDB({ data, updatedAt: nowTs });
+        writeToIndexedDB({ data: normalizedNext, updatedAt: lastSavedAt });
         scheduleFirestorePush();
         if (!lsOk && typeof indexedDB === "undefined") {
           showToast(
@@ -21119,26 +21251,35 @@
                 "記録の削除",
                 "この記録を削除しますか？",
                 () => {
-                  if (activeType === "schedule")
-                    state.data.schedules = state.data.schedules.filter(
-                      (x) => x.id !== editId
+                  const targetId = String(editId || "");
+                  if (!targetId) return;
+
+                  if (typeof markRecordAsDeleted === "function") {
+                    markRecordAsDeleted(targetId);
+                  }
+
+                  if (activeType === "schedule") {
+                    state.data.schedules = (state.data.schedules || []).filter(
+                      (x) => String(x && x.id) !== targetId
                     );
-                  else if (activeType === "todo")
-                    state.data.todos = state.data.todos.filter(
-                      (x) => x.id !== editId
+                  } else if (activeType === "todo") {
+                    state.data.todos = (state.data.todos || []).filter(
+                      (x) => String(x && x.id) !== targetId
                     );
-                  else if (activeType === "health")
-                    state.data.healthLogs = state.data.healthLogs.filter(
-                      (x) => x.id !== editId
+                  } else if (activeType === "health") {
+                    state.data.healthLogs = (
+                      state.data.healthLogs || []
+                    ).filter((x) => String(x && x.id) !== targetId);
+                  } else if (activeType === "money") {
+                    state.data.moneyLogs = (state.data.moneyLogs || []).filter(
+                      (x) => String(x && x.id) !== targetId
                     );
-                  else if (activeType === "money")
-                    state.data.moneyLogs = state.data.moneyLogs.filter(
-                      (x) => x.id !== editId
-                    );
-                  else if (activeType === "activity")
-                    state.data.activityLogs = state.data.activityLogs.filter(
-                      (x) => x.id !== editId
-                    );
+                  } else if (activeType === "activity") {
+                    state.data.activityLogs = (
+                      state.data.activityLogs || []
+                    ).filter((x) => String(x && x.id) !== targetId);
+                  }
+
                   saveAppData(state.data);
                   closeModal();
                   renderApp();
