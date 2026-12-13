@@ -17613,6 +17613,61 @@
         `;
       }
 
+      function appendPhotosFromFiles(fileList, targetArray) {
+        return new Promise((resolve) => {
+          if (!Array.isArray(targetArray)) return resolve(0);
+          const files = Array.from(fileList || []).filter(
+            (f) => f && f.type && f.type.startsWith("image/")
+          );
+          if (files.length === 0) return resolve(0);
+
+          let addedCount = 0;
+          let index = 0;
+
+          const processNext = async () => {
+            if (index >= files.length) {
+              resolve(addedCount);
+              return;
+            }
+            const file = files[index++];
+            try {
+              const rawUrl = await readImageFileAsDataUrl(file, 1280, 0.85);
+              if (!rawUrl) {
+                await processNext();
+                return;
+              }
+              if (typeof openPhotoCropRotateModal === "function") {
+                openPhotoCropRotateModal(rawUrl, (croppedUrl) => {
+                  const finalUrl = croppedUrl || rawUrl;
+                  targetArray.push({
+                    id: uid(),
+                    name: file.name || "写真",
+                    dataUrl: finalUrl,
+                    url: finalUrl,
+                  });
+                  addedCount++;
+                  processNext();
+                });
+              } else {
+                targetArray.push({
+                  id: uid(),
+                  name: file.name || "写真",
+                  dataUrl: rawUrl,
+                  url: rawUrl,
+                });
+                addedCount++;
+                processNext();
+              }
+            } catch (err) {
+              console.warn("Photo load failed:", err);
+              await processNext();
+            }
+          };
+
+          processNext();
+        });
+      }
+
       function openPhotoCropRotateModal(rawDataUrl, onComplete) {
         if (!rawDataUrl) return;
         const old = document.getElementById("photo-crop-modal");
