@@ -2008,74 +2008,6 @@
         return json.secure_url || json.url || "";
       }
 
-      function sanitizeForFirestore(obj) {
-        try {
-          return JSON.parse(JSON.stringify(obj));
-        } catch (e) {
-          return {};
-        }
-      }
-
-      async function pushToFirestoreNow() {
-        if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
-        try {
-          fbState.syncing = true;
-          const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
-
-          let baseData = stripDeletedFromData(state.data);
-          try {
-            const curSnap = await docRef.get();
-            if (curSnap.exists && curSnap.data()?.data) {
-              baseData = mergeAppStateSafely(baseData, curSnap.data().data);
-            }
-          } catch (e) {}
-
-          if (isCloudinaryConfigured()) {
-            try {
-              fbState.statusText = "写真をクラウドへ送信中...";
-              baseData = await uploadAllPhotosInDataToCloudinary(
-                fbState.syncId,
-                baseData
-              );
-            } catch (photoErr) {
-              console.warn("Cloudinary upload warning:", photoErr);
-            }
-          }
-
-          state.data = normalizeLoadedData(stripDeletedFromData(baseData));
-          const nowTs = Date.now();
-          lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
-
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
-            localStorage.setItem(
-              STORAGE_META_KEY,
-              JSON.stringify({ updatedAt: lastSavedAt })
-            );
-          } catch (e) {}
-          writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
-
-          const cleanPayload = sanitizeForFirestore(state.data);
-          await docRef.set({
-            data: cleanPayload,
-            updatedAt: lastSavedAt,
-          });
-          fbState.statusText = `クラウド保存済み (${formatSavedTime(
-            lastSavedAt
-          )})`;
-        } catch (err) {
-          console.warn("Firestore push failed:", err);
-          const codeOrMsg =
-            err && (err.code || err.message)
-              ? ` (${String(err.code || err.message).slice(0, 36)})`
-              : "";
-          fbState.statusText = `クラウド保存保留中${codeOrMsg}`;
-        } finally {
-          fbState.syncing = false;
-          if (state.mainNav === "settings") renderApp();
-        }
-      }
-
       async function uploadPhotosListToCloudinary(syncId, list) {
         if (!Array.isArray(list) || list.length === 0) return [];
         const next = [];
@@ -2539,6 +2471,55 @@
         return val;
       }
 
+      function stripInlineDataUrlsForFirestore(val) {
+        if (typeof val === "string") {
+          return val.startsWith("data:") ? "" : val;
+        }
+        if (Array.isArray(val)) {
+          return val
+            .map((item) => stripInlineDataUrlsForFirestore(item))
+            .filter((item) => {
+              if (typeof item === "string") return item.length > 0;
+              if (item && typeof item === "object") {
+                const hasUrl = Boolean(
+                  (typeof item.url === "string" &&
+                    item.url.startsWith("http")) ||
+                    (typeof item.secure_url === "string" &&
+                      item.secure_url.startsWith("http")) ||
+                    (typeof item.dataUrl === "string" &&
+                      item.dataUrl.startsWith("http")) ||
+                    (typeof item.src === "string" &&
+                      item.src.startsWith("http"))
+                );
+                if ("dataUrl" in item || "url" in item || "src" in item) {
+                  return hasUrl;
+                }
+              }
+              return item !== undefined && item !== null;
+            });
+        }
+        if (val && typeof val === "object") {
+          const out = {};
+          for (const [k, v] of Object.entries(val)) {
+            if (k === "" || v === undefined || typeof v === "function")
+              continue;
+            if (
+              k === "dataUrl" &&
+              typeof v === "string" &&
+              v.startsWith("data:")
+            ) {
+              continue;
+            }
+            if (k === "src" && typeof v === "string" && v.startsWith("data:")) {
+              continue;
+            }
+            out[k] = stripInlineDataUrlsForFirestore(v);
+          }
+          return out;
+        }
+        return val;
+      }
+
       function sanitizeForFirestore(obj, allowHttpPhotosOnly = true) {
         try {
           const plain = JSON.parse(JSON.stringify(obj || {}));
@@ -2565,6 +2546,7 @@
           } catch (e) {}
 
           let uploadedData = baseData;
+          let photoUploadFailedMsg = "";
           if (isCloudinaryConfigured()) {
             try {
               fbState.statusText = "写真をクラウドへ送信中...";
@@ -2574,6 +2556,10 @@
               );
             } catch (photoErr) {
               console.warn("Cloudinary upload warning:", photoErr);
+              photoUploadFailedMsg =
+                photoErr && (photoErr.message || photoErr.status)
+                  ? String(photoErr.message || photoErr.status)
+                  : "photo_error";
             }
           }
 
@@ -2597,31 +2583,20 @@
 
           // Firestore には Cloudinary 化済みのデータ（data: 除外済み）を送信
           const firestorePayload = sanitizeForFirestore(uploadedData, true);
-          try {
-            await docRef.set({
-              data: firestorePayload,
-              updatedAt: lastSavedAt,
-            });
+          await docRef.set({
+            data: firestorePayload,
+            updatedAt: lastSavedAt,
+          });
+
+          if (photoUploadFailedMsg) {
+            fbState.statusText = `保存済(写真要確認:${photoUploadFailedMsg.slice(
+              0,
+              24
+            )})`;
+          } else {
             fbState.statusText = `クラウド保存済み (${formatSavedTime(
               lastSavedAt
             )})`;
-          } catch (setErr) {
-            if (setErr && setErr.code === "invalid-argument") {
-              // 念のためサイズ超過・特殊フィールド対策で再整形して再試行
-              const compactPayload = sanitizeForFirestore(
-                firestorePayload,
-                true
-              );
-              await docRef.set({
-                data: compactPayload,
-                updatedAt: lastSavedAt,
-              });
-              fbState.statusText = `クラウド保存済み (${formatSavedTime(
-                lastSavedAt
-              )})`;
-            } else {
-              throw setErr;
-            }
           }
         } catch (err) {
           console.warn("Firestore push failed:", err);
