@@ -2206,6 +2206,54 @@
         return Array.from(map.values());
       }
 
+      const DELETED_IDS_KEY = "creamlife_deleted_ids_v1";
+
+      function getDeletedRecordIds() {
+        try {
+          const raw = localStorage.getItem(DELETED_IDS_KEY);
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr : []);
+        } catch (e) {
+          return new Set();
+        }
+      }
+
+      function markRecordAsDeleted(id) {
+        if (!id) return;
+        const set = getDeletedRecordIds();
+        set.add(String(id));
+        try {
+          localStorage.setItem(
+            DELETED_IDS_KEY,
+            JSON.stringify(Array.from(set).slice(-2000))
+          );
+        } catch (e) {}
+      }
+
+      function mergeRecordsById(localArr, remoteArr) {
+        const deletedSet = getDeletedRecordIds();
+        const map = new Map();
+        (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
+          if (item && item.id && !deletedSet.has(String(item.id))) {
+            map.set(item.id, JSON.parse(JSON.stringify(item)));
+          }
+        });
+        (Array.isArray(localArr) ? localArr : []).forEach((item) => {
+          if (!item || !item.id || deletedSet.has(String(item.id))) return;
+          const prev = map.get(item.id);
+          if (!prev) {
+            map.set(item.id, JSON.parse(JSON.stringify(item)));
+          } else {
+            const lTs = Number(item.updatedAt || item.savedAt) || 0;
+            const rTs = Number(prev.updatedAt || prev.savedAt) || 0;
+            if (lTs >= rTs) {
+              map.set(item.id, JSON.parse(JSON.stringify(item)));
+            }
+          }
+        });
+        return Array.from(map.values());
+      }
+
       function mergeAppStateSafely(localData, remoteData) {
         const loc = normalizeLoadedData(localData || {});
         const rem = normalizeLoadedData(remoteData || {});
