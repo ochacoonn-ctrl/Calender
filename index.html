@@ -1910,11 +1910,17 @@
         measurementId: "G-2K150K3Q1E",
       };
 
+      const CLOUDINARY_CONFIG = {
+        cloudName: "k5mt36tk",
+        uploadPreset: "カレンダー作成",
+      };
+
       // =========================================================================
       // 0. 定数・ユーティリティ・データ管理・Firebaseハイブリッド同期
       // =========================================================================
       const STORAGE_KEY = "creamlife_calendar_v1";
       const STORAGE_META_KEY = "creamlife_calendar_meta_v1";
+      const SYNC_ID_KEY = "creamlife_sync_id_v1";
       const IDB_DB_NAME = "CreamLifeCalendarDB";
       const IDB_STORE_NAME = "appData";
       const IDB_RECORD_KEY = "main_state";
@@ -1925,10 +1931,7 @@
       let localStorageAvailable = true;
       let isBootSyncDone = false;
 
-      // Firebase同期状態管理（オフラインでもアプリ起動を一切ブロックしない設計）
-      const SYNC_ID_KEY = "creamlife_sync_id_v1";
-
-      // Firebase同期状態管理（ユーザーID方式）
+      // Firebase + Cloudinary 同期状態管理（ユーザーID方式・完全無料構成）
       const fbState = {
         configured: false,
         sdkLoaded: false,
@@ -1949,6 +1952,16 @@
         );
       }
 
+      function isCloudinaryConfigured() {
+        return Boolean(
+          typeof CLOUDINARY_CONFIG !== "undefined" &&
+            CLOUDINARY_CONFIG.cloudName &&
+            !String(CLOUDINARY_CONFIG.cloudName).includes("ここに") &&
+            CLOUDINARY_CONFIG.uploadPreset &&
+            !String(CLOUDINARY_CONFIG.uploadPreset).includes("ここに")
+        );
+      }
+
       function loadExternalScript(src) {
         return new Promise((resolve, reject) => {
           const s = document.createElement("script");
@@ -1958,6 +1971,150 @@
           s.onerror = () => reject(new Error("Script load failed: " + src));
           document.head.appendChild(s);
         });
+      }
+
+      function syncDataUrlToBlob(dataUrl) {
+        const parts = String(dataUrl || "").split(",");
+        if (parts.length < 2) return null;
+        const match = parts[0].match(/data:(.*?);base64/);
+        const mime = match ? match[1] : "image/jpeg";
+        const binary = atob(parts[1]);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new Blob([bytes], { type: mime });
+      }
+
+      async function uploadBlobToCloudinary(blob, folderName = "creamlife") {
+        if (!blob || !isCloudinaryConfigured()) return "";
+        const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(
+          CLOUDINARY_CONFIG.cloudName
+        )}/image/upload`;
+        const fd = new FormData();
+        fd.append("file", blob, `photo_${Date.now()}.jpg`);
+        fd.append("upload_preset", CLOUDINARY_CONFIG.uploadPreset);
+        if (folderName) fd.append("folder", folderName);
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          body: fd,
+        });
+        if (!res.ok) {
+          throw new Error(`Cloudinary upload error: ${res.status}`);
+        }
+        const json = await res.json();
+        return json.secure_url || json.url || "";
+      }
+
+      async function uploadPhotoEntryToCloudinaryIfNeeded(syncId, ph) {
+        if (!ph || !isCloudinaryConfigured()) return ph;
+        const folder = `creamlife/${syncId || "shared"}`;
+
+        if (typeof ph === "string") {
+          if (ph.startsWith("http") || !ph.startsWith("data:")) return ph;
+          const blob = syncDataUrlToBlob(ph);
+          if (!blob) return ph;
+          const url = await uploadBlobToCloudinary(blob, folder);
+          return url || ph;
+        }
+
+        if (typeof ph === "object") {
+          const existingUrl =
+            ph.url ||
+            (typeof ph.dataUrl === "string" && ph.dataUrl.startsWith("http")
+              ? ph.dataUrl
+              : "") ||
+            (typeof ph.src === "string" && ph.src.startsWith("http")
+              ? ph.src
+              : "");
+          if (existingUrl) {
+            return { ...ph, url: existingUrl, dataUrl: existingUrl };
+          }
+
+          const raw = ph.dataUrl || ph.src || ph.image || "";
+          if (!raw || !String(raw).startsWith("data:")) return ph;
+
+          const blob = syncDataUrlToBlob(raw);
+          if (!blob) return ph;
+          const url = await uploadBlobToCloudinary(blob, folder);
+          if (!url) return ph;
+          return { ...ph, url, dataUrl: url };
+        }
+
+        return ph;
+      }
+
+      async function uploadPhotosListToCloudinary(syncId, list) {
+        if (!Array.isArray(list) || list.length === 0) return [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+          next.push(
+            await uploadPhotoEntryToCloudinaryIfNeeded(syncId, list[i])
+          );
+        }
+        return next;
+      }
+
+      async function uploadAllPhotosInDataToCloudinary(syncId, rawData) {
+        const cloned = JSON.parse(JSON.stringify(rawData || {}));
+        if (!isCloudinaryConfigured()) return cloned;
+
+        const arrayKeys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+          "photoLogs",
+          "photos",
+        ];
+
+        for (const key of arrayKeys) {
+          const arr = cloned[key];
+          if (!Array.isArray(arr)) continue;
+          for (const entry of arr) {
+            if (!entry || typeof entry !== "object") continue;
+            if (Array.isArray(entry.photos) && entry.photos.length > 0) {
+              entry.photos = await uploadPhotosListToCloudinary(
+                syncId,
+                entry.photos
+              );
+            }
+            if (Array.isArray(entry.activityItems)) {
+              for (const ai of entry.activityItems) {
+                if (ai && Array.isArray(ai.photos) && ai.photos.length > 0) {
+                  ai.photos = await uploadPhotosListToCloudinary(
+                    syncId,
+                    ai.photos
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        if (
+          cloned.timetable &&
+          cloned.timetable.daySlots &&
+          typeof cloned.timetable.daySlots === "object"
+        ) {
+          for (const dKey of Object.keys(cloned.timetable.daySlots)) {
+            const slots = cloned.timetable.daySlots[dKey];
+            if (!Array.isArray(slots)) continue;
+            for (const sl of slots) {
+              if (sl && Array.isArray(sl.photos) && sl.photos.length > 0) {
+                sl.photos = await uploadPhotosListToCloudinary(
+                  syncId,
+                  sl.photos
+                );
+              }
+            }
+          }
+        }
+
+        return cloned;
       }
 
       async function initFirebaseBackground() {
@@ -1979,6 +2136,8 @@
           const base = "https://www.gstatic.com/firebasejs/10.14.1";
           if (typeof window.firebase === "undefined") {
             await loadExternalScript(`${base}/firebase-app-compat.js`);
+            await loadExternalScript(`${base}/firebase-firestore-compat.js`);
+          } else if (!window.firebase.firestore) {
             await loadExternalScript(`${base}/firebase-firestore-compat.js`);
           }
           if (!window.firebase.apps.length) {
@@ -2074,9 +2233,30 @@
         if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
         try {
           fbState.syncing = true;
+          let dataToSave = state.data;
+          if (isCloudinaryConfigured()) {
+            fbState.statusText = "写真をクラウドへ送信中...";
+            dataToSave = await uploadAllPhotosInDataToCloudinary(
+              fbState.syncId,
+              state.data
+            );
+            state.data = normalizeLoadedData(dataToSave);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+              localStorage.setItem(
+                STORAGE_META_KEY,
+                JSON.stringify({ updatedAt: lastSavedAt || Date.now() })
+              );
+            } catch (e) {}
+            writeToIndexedDB({
+              data: state.data,
+              updatedAt: lastSavedAt || Date.now(),
+            });
+          }
+
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
           await docRef.set({
-            data: state.data,
+            data: dataToSave,
             updatedAt: lastSavedAt || Date.now(),
           });
           fbState.statusText = `クラウド保存済み (${formatSavedTime(
@@ -2087,6 +2267,7 @@
           fbState.statusText = "クラウド保存保留中（端末内は保存済）";
         } finally {
           fbState.syncing = false;
+          if (state.mainNav === "settings") renderApp();
         }
       }
 
@@ -15212,21 +15393,30 @@
         const cats = new Set(Array.isArray(categories) ? categories : ["all"]);
         const selectAll = cats.has("all") || cats.size === 0;
         const results = [];
+        const seen = new Set();
+
+        const getSrc = (ph) =>
+          typeof ph === "string"
+            ? ph
+            : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || "";
 
         const pushPhotos = (list, catKey, dateStr, titleText) => {
           if (!selectAll && !cats.has(catKey)) return;
-          if (startDate && dateStr < startDate) return;
-          if (endDate && dateStr > endDate) return;
+          if (startDate && dateStr && dateStr < startDate) return;
+          if (endDate && dateStr && dateStr > endDate) return;
           (list || []).forEach((item) => {
             (item.photos || []).forEach((ph) => {
-              if (ph && ph.dataUrl) {
-                results.push({
-                  dataUrl: ph.dataUrl,
-                  catKey,
-                  dateStr,
-                  title: titleText || "",
-                });
-              }
+              const src = getSrc(ph);
+              if (!src) return;
+              const key = `${dateStr || ""}_${catKey}_${src.slice(0, 64)}`;
+              if (seen.has(key)) return;
+              seen.add(key);
+              results.push({
+                dataUrl: src,
+                catKey,
+                dateStr: dateStr || "",
+                title: titleText || item.title || "",
+              });
             });
           });
         };
@@ -15250,6 +15440,37 @@
             });
           });
 
+        (state.data.activityLogs || []).forEach((act) => {
+          const dStr = act.date || "";
+          const isMeal =
+            act.type === "meal" ||
+            (Array.isArray(act.types) && act.types.includes("meal")) ||
+            (Array.isArray(act.mealItems) && act.mealItems.length > 0);
+          const cat = isMeal ? "meal" : act.type || "activity";
+          pushPhotos([act], cat, dStr, act.title || "記録");
+        });
+
+        (state.data.moneyLogs || []).forEach((m) => {
+          pushPhotos(
+            [m],
+            "money",
+            m.date || "",
+            m.title || m.category || "お金"
+          );
+        });
+
+        (state.data.schedules || []).forEach((sc) => {
+          pushPhotos([sc], "schedule", sc.date || "", sc.title || "予定");
+        });
+
+        (state.data.todos || []).forEach((td) => {
+          pushPhotos([td], "todo", td.date || "", td.title || "ToDo");
+        });
+
+        (state.data.healthLogs || []).forEach((hl) => {
+          pushPhotos([hl], "health", hl.date || "", hl.title || "健康");
+        });
+
         (state.data.timetables || []).forEach((tt) => {
           (tt.slots || []).forEach((sl) => {
             const dStr = sl.date || getTodayStr();
@@ -15263,7 +15484,40 @@
           });
         });
 
-        return results;
+        const daySlots = state.data.timetable?.daySlots || {};
+        Object.keys(daySlots).forEach((dStr) => {
+          (daySlots[dStr] || []).forEach((sl) => {
+            const isMeal = sl.category === "ご飯" || sl.category === "meal";
+            pushPhotos(
+              [sl],
+              isMeal ? "meal" : "timetable",
+              dStr,
+              sl.title || "時間割"
+            );
+          });
+        });
+
+        (state.data.photoLogs || []).forEach((p) => {
+          const src = getSrc(p);
+          if (!src) return;
+          const dStr = p.date || "";
+          if (!selectAll && !cats.has("other")) return;
+          if (startDate && dStr && dStr < startDate) return;
+          if (endDate && dStr && dStr > endDate) return;
+          const key = `${dStr}_other_${src.slice(0, 64)}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          results.push({
+            dataUrl: src,
+            catKey: "other",
+            dateStr: dStr,
+            title: p.title || "写真記録",
+          });
+        });
+
+        return results.sort((a, b) =>
+          (a.dateStr || "").localeCompare(b.dateStr || "")
+        );
       }
 
       async function buildPhotoCollageDataUrl(photos, headerTitle, opts = {}) {
@@ -17310,95 +17564,53 @@
       function renderPhotoPickerSectionHtml(prefix, photos) {
         const list = Array.isArray(photos) ? photos : [];
         return `
-                        <div class="p-3 rounded-2xl bg-white border border-cream-200 space-y-2">
-                          <div class="flex items-center justify-between gap-1">
-                            <span class="text-[11px] font-bold text-cream-700">📸 写真（複数追加・コピペ対応・${
-                              list.length
-                            }枚）</span>
-                            <div class="flex items-center gap-1">
-                              <button type="button" id="${prefix}-ph-pick" class="px-2.5 py-1 rounded-xl bg-[#C99464] text-white text-[10.5px] font-bold active:scale-95 transition">＋ 写真を選ぶ</button>
-                              <button type="button" id="${prefix}-ph-paste-btn" class="px-2.5 py-1 rounded-xl bg-pastel-sky text-pastel-skyText border border-blue-200 text-[10.5px] font-bold active:scale-95 transition">📋 コピペ貼付</button>
-                            </div>
-                            <input id="${prefix}-ph-input" type="file" accept="image/*" multiple class="hidden" />
-                          </div>
-                          <div id="${prefix}-ph-paste-zone" tabindex="0" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-dashed border-cream-300 text-[10.5px] text-cream-600 focus:outline-none focus:ring-2 focus:ring-[#C99464]">
-                            💡 ここにタップして長押し→「ペースト」または画像コピー後に「コピペ貼付」を押すとそのまま追加できます
-                          </div>
-                          ${
-                            list.length > 0
-                              ? `
-                            <div class="grid grid-cols-3 gap-1.5 pt-1">
-                              ${list
-                                .map(
-                                  (ph, idx) => `
-                                <div class="relative rounded-xl overflow-hidden border border-cream-200 bg-cream-50">
-                                  <img src="${ph.dataUrl}" alt="${esc(
-                                    ph.name || "写真"
-                                  )}" class="w-full h-20 object-cover block" />
-                                  <button type="button" data-ph-rem="${prefix}" data-ph-idx="${idx}" class="absolute top-1 right-1 px-1.5 py-0.5 rounded-lg bg-black/65 text-white text-[9.5px] font-bold">✕</button>
-                                </div>
-                              `
-                                )
-                                .join("")}
-                            </div>
-                          `
-                              : ""
-                          }
+          <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="text-[11px] font-bold text-cream-700">📸 写真（${
+                list.length
+              }枚）</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="${prefix}-ph-pick" class="px-2.5 py-1 rounded-xl bg-[#C99464] text-white text-[10.5px] font-bold whitespace-nowrap active:scale-95 transition">＋ 写真を選ぶ</button>
+                <button type="button" id="${prefix}-ph-paste-btn" class="px-2.5 py-1 rounded-xl bg-pastel-sky text-pastel-skyText border border-blue-200 text-[10.5px] font-bold whitespace-nowrap active:scale-95 transition">📋 コピペ貼付</button>
+              </div>
+              <input id="${prefix}-ph-input" type="file" accept="image/*" multiple class="hidden" />
+            </div>
+            <div id="${prefix}-ph-paste-zone" tabindex="0" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-dashed border-cream-300 text-[10px] text-cream-600 focus:outline-none focus:ring-2 focus:ring-[#C99464]">
+              💡 ここにタップして長押し→「ペースト」または画像コピー後に「コピペ貼付」で追加できます
+            </div>
+            ${
+              list.length > 0
+                ? `
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                ${list
+                  .map((ph, idx) => {
+                    const src =
+                      typeof ph === "string"
+                        ? ph
+                        : (ph &&
+                            (ph.dataUrl || ph.src || ph.url || ph.image)) ||
+                          "";
+                    const label =
+                      (typeof ph === "object" && ph && ph.name) || "写真";
+                    return `
+                      <div class="rounded-xl overflow-hidden border border-cream-200 bg-cream-50 flex flex-col">
+                        <img src="${src}" alt="${esc(
+                      label
+                    )}" class="w-full h-24 object-cover block bg-white" />
+                        <div class="grid grid-cols-2 gap-1 p-1.5 bg-cream-100 border-t border-cream-200">
+                          <button type="button" data-ph-edit="${prefix}" data-ph-idx="${idx}" class="py-1 rounded-lg bg-white border border-cream-300 text-cream-800 text-[10px] font-bold active:scale-95 transition">✂️ 編集</button>
+                          <button type="button" data-ph-rem="${prefix}" data-ph-idx="${idx}" class="py-1 rounded-lg bg-pastel-rose text-pastel-roseText text-[10px] font-bold active:scale-95 transition">✕ 削除</button>
                         </div>
-                      `;
-      }
-
-      function readPhotoDataUrlSimple(file) {
-        return new Promise((resolve) => {
-          if (!file) return resolve("");
-          const reader = new FileReader();
-          reader.onload = () =>
-            resolve(typeof reader.result === "string" ? reader.result : "");
-          reader.onerror = () => resolve("");
-          try {
-            reader.readAsDataURL(file);
-          } catch (e) {
-            resolve("");
-          }
-        });
-      }
-
-      async function appendPhotosFromFiles(fileList, targetArray) {
-        if (!Array.isArray(targetArray)) return 0;
-        const files = Array.from(fileList || []).filter(
-          (f) => f && String(f.type || "").startsWith("image/")
-        );
-        if (files.length === 0) return 0;
-        let added = 0;
-
-        for (const file of files) {
-          const rawUrl = await readPhotoDataUrlSimple(file);
-          if (!rawUrl) continue;
-
-          if (typeof openPhotoCropRotateModal === "function") {
-            const editedUrl = await new Promise((resolve) => {
-              openPhotoCropRotateModal(rawUrl, (resultUrl) => {
-                resolve(resultUrl || "");
-              });
-            });
-            if (editedUrl) {
-              targetArray.push({
-                id: uid(),
-                name: file.name || "写真",
-                dataUrl: editedUrl,
-              });
-              added++;
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            `
+                : ""
             }
-          } else {
-            targetArray.push({
-              id: uid(),
-              name: file.name || "写真",
-              dataUrl: rawUrl,
-            });
-            added++;
-          }
-        }
-        return added;
+          </div>
+        `;
       }
 
       function openPhotoCropRotateModal(rawDataUrl, onComplete) {
@@ -17663,6 +17875,18 @@
           let cx0 = centerX;
           let cy0 = centerY;
 
+          const handlePointerMove = (e) => {
+            if (!dragging) return;
+            const rect = stage.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            centerX = cx0 + (e.clientX - sx0) / rect.width;
+            centerY = cy0 + (e.clientY - sy0) / rect.height;
+            updateBoxOnly();
+          };
+          const handlePointerUp = () => {
+            dragging = false;
+          };
+
           cropBox.addEventListener("pointerdown", (e) => {
             dragging = true;
             sx0 = e.clientX;
@@ -17670,19 +17894,14 @@
             cx0 = centerX;
             cy0 = centerY;
           });
-          window.addEventListener("pointermove", (e) => {
-            if (!dragging) return;
-            const rect = stage.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-            centerX = cx0 + (e.clientX - sx0) / rect.width;
-            centerY = cy0 + (e.clientY - sy0) / rect.height;
-            updateBoxOnly();
-          });
-          window.addEventListener("pointerup", () => {
-            dragging = false;
-          });
+          window.addEventListener("pointermove", handlePointerMove);
+          window.addEventListener("pointerup", handlePointerUp);
 
-          const closeCrop = () => modal.remove();
+          const closeCrop = () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+            modal.remove();
+          };
           modal.querySelector("#pc-cancel").onclick = closeCrop;
           modal.querySelector("#pc-rot-left").onclick = () => {
             deg = (deg - 90 + 360) % 360;
@@ -19801,6 +20020,32 @@
                 }
               };
             }
+            root
+              .querySelectorAll(`[data-ph-edit="${prefix}"]`)
+              .forEach((btn) => {
+                btn.onclick = () => {
+                  syncInputs();
+                  const idx = Number(btn.dataset.phIdx);
+                  const cur = targetArr[idx];
+                  const src =
+                    typeof cur === "string"
+                      ? cur
+                      : cur && (cur.dataUrl || cur.src || cur.url || cur.image);
+                  if (!src || typeof openPhotoCropRotateModal !== "function") {
+                    return;
+                  }
+                  openPhotoCropRotateModal(src, (newUrl) => {
+                    if (!newUrl) return;
+                    if (typeof cur === "string") {
+                      targetArr[idx] = newUrl;
+                    } else if (cur && typeof cur === "object") {
+                      targetArr[idx] = { ...cur, dataUrl: newUrl };
+                    }
+                    drawModal();
+                    showToast("写真を編集しました✂️");
+                  });
+                };
+              });
             root
               .querySelectorAll(`[data-ph-rem="${prefix}"]`)
               .forEach((btn) => {
