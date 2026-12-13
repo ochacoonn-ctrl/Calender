@@ -2412,6 +2412,49 @@
         }
       }
 
+      function stripInlineDataUrlsForFirestore(val) {
+        if (typeof val === "string") {
+          return val.startsWith("data:") ? "" : val;
+        }
+        if (Array.isArray(val)) {
+          return val
+            .map((item) => stripInlineDataUrlsForFirestore(item))
+            .filter((item) => {
+              if (typeof item === "string") return item.length > 0;
+              if (item && typeof item === "object") {
+                if (
+                  "dataUrl" in item &&
+                  !item.dataUrl &&
+                  !item.url &&
+                  !item.src
+                ) {
+                  return false;
+                }
+              }
+              return item !== undefined && item !== null;
+            });
+        }
+        if (val && typeof val === "object") {
+          const out = {};
+          for (const [k, v] of Object.entries(val)) {
+            if (k === "" || v === undefined || typeof v === "function")
+              continue;
+            out[k] = stripInlineDataUrlsForFirestore(v);
+          }
+          return out;
+        }
+        return val;
+      }
+
+      function sanitizeForFirestore(obj) {
+        try {
+          const plain = JSON.parse(JSON.stringify(obj || {}));
+          return stripInlineDataUrlsForFirestore(plain);
+        } catch (e) {
+          return {};
+        }
+      }
+
       async function pushToFirestoreNow() {
         if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
         try {
@@ -2451,8 +2494,9 @@
           } catch (e) {}
           writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
 
+          const cleanPayload = sanitizeForFirestore(state.data);
           await docRef.set({
-            data: state.data,
+            data: cleanPayload,
             updatedAt: lastSavedAt,
           });
           fbState.statusText = `クラウド保存済み (${formatSavedTime(
@@ -2460,7 +2504,11 @@
           )})`;
         } catch (err) {
           console.warn("Firestore push failed:", err);
-          fbState.statusText = "クラウド保存保留中（端末内は保存済）";
+          const codeOrMsg =
+            err && (err.code || err.message)
+              ? ` (${String(err.code || err.message).slice(0, 36)})`
+              : "";
+          fbState.statusText = `クラウド保存保留中${codeOrMsg}`;
         } finally {
           fbState.syncing = false;
           if (state.mainNav === "settings") renderApp();
