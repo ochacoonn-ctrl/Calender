@@ -6091,6 +6091,18 @@
         const padCls = compact ? "px-1 py-0.5" : "px-1.5 py-1";
         const blocks = [];
 
+        const linkCls =
+          "underline font-bold break-all text-white hover:opacity-85";
+        const lightLinkCls =
+          "underline font-bold break-all text-[#2B6CB0] hover:opacity-85";
+
+        const linkifySafe = (val, cls = linkCls) => {
+          if (typeof linkifyTextHtml === "function") {
+            return linkifyTextHtml(val, cls);
+          }
+          return esc(val);
+        };
+
         const pushBlockWithPhotos = (
           htmlInner,
           styleAttr,
@@ -6119,7 +6131,7 @@
                 ? (state.data.todos || []).find((x) => x.id === cd.id)
                 : (state.data.schedules || []).find((x) => x.id === cd.id);
             pushBlockWithPhotos(
-              `<div class="font-bold">⏳${esc(cd.text)}</div>`,
+              `<div class="font-bold">⏳${linkifySafe(cd.text, linkCls)}</div>`,
               `background:${vc.bg}; border-color:${vc.border}; color:${vc.text};`,
               "border-l-2",
               srcObj
@@ -6138,11 +6150,17 @@
               : "";
             if (ov.time && timeText) lines.push(`🕒${esc(timeText)}`);
             if (ov.title && s.title)
-              lines.push(`<span class="font-bold">${esc(s.title)}</span>`);
-            if (ov.location && s.location) lines.push(`📍${esc(s.location)}`);
+              lines.push(
+                `<span class="font-bold">${linkifySafe(
+                  s.title,
+                  linkCls
+                )}</span>`
+              );
+            if (ov.location && s.location)
+              lines.push(`📍${linkifySafe(s.location, linkCls)}`);
             (s.memos || []).forEach((m, idx) => {
               if (m && ov.memoShows && ov.memoShows[idx])
-                lines.push(`📝${esc(m)}`);
+                lines.push(`📝${linkifySafe(m, linkCls)}`);
             });
             if (lines.length === 0 && getCombinedPhotosForItem(s).length === 0)
               return;
@@ -6166,10 +6184,14 @@
               lines.push(
                 `<span class="font-bold ${
                   Number(t.status) === 2 ? "line-through opacity-80" : ""
-                }">${st.icon}${esc(t.title || t.contents[0].text)}</span>`
+                }">${st.icon}${linkifySafe(
+                  t.title || t.contents[0].text,
+                  linkCls
+                )}</span>`
               );
             }
-            if (ov.location && t.location) lines.push(`📍${esc(t.location)}`);
+            if (ov.location && t.location)
+              lines.push(`📍${linkifySafe(t.location, linkCls)}`);
             if (ov.contents && Array.isArray(t.contents)) {
               t.contents
                 .filter((c) => c && c.text)
@@ -6178,13 +6200,13 @@
                   lines.push(
                     `<span class="${
                       Number(c.status) === 2 ? "line-through opacity-75" : ""
-                    }">${cst.icon}${esc(c.text)}</span>`
+                    }">${cst.icon}${linkifySafe(c.text, linkCls)}</span>`
                   );
                 });
             }
             (t.memos || []).forEach((m, idx) => {
               if (m && ov.memoShows && ov.memoShows[idx])
-                lines.push(`📝${esc(m)}`);
+                lines.push(`📝${linkifySafe(m, linkCls)}`);
             });
             if (lines.length === 0 && getCombinedPhotosForItem(t).length === 0)
               return;
@@ -6198,7 +6220,10 @@
 
           rec.completedTodos.forEach((t) => {
             pushBlockWithPhotos(
-              `✅<span class="font-bold">${esc(t.title || "ToDo完了")}</span>`,
+              `✅<span class="font-bold">${linkifySafe(
+                t.title || "ToDo完了",
+                linkCls
+              )}</span>`,
               "background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;",
               "",
               t
@@ -6221,13 +6246,19 @@
               lines.push(
                 `<span class="font-bold">${headParts.join(" ")}</span>`
               );
-            if (ov.title && h.title) lines.push(esc(h.title));
-            if (ov.location && h.location) lines.push(`📍${esc(h.location)}`);
+            if (ov.title && h.title)
+              lines.push(linkifySafe(h.title, lightLinkCls));
+            if (ov.location && h.location)
+              lines.push(`📍${linkifySafe(h.location, lightLinkCls)}`);
             if (ov.headache && h.headache) {
               lines.push(
                 `<span class="font-bold text-[#A34857]">⚡頭痛${
                   h.headacheTime ? " " + esc(h.headacheTime) : ""
-                }${h.headacheMemo ? " " + esc(h.headacheMemo) : ""}</span>`
+                }${
+                  h.headacheMemo
+                    ? " " + linkifySafe(h.headacheMemo, lightLinkCls)
+                    : ""
+                }</span>`
               );
             }
             if (ov.medicine && hMeds.length > 0) {
@@ -6236,7 +6267,7 @@
                   `<span class="font-bold text-[#5E4A85]">💊薬${
                     hMeds.length > 1 ? i + 1 : ""
                   }${med.time ? " " + esc(med.time) : ""}${
-                    med.memo ? " " + esc(med.memo) : ""
+                    med.memo ? " " + linkifySafe(med.memo, lightLinkCls) : ""
                   }</span>`
                 );
               });
@@ -6244,15 +6275,16 @@
             if (ov.otherMeds && oMeds.length > 0) {
               oMeds.forEach((om) => {
                 lines.push(
-                  `<span class="font-bold text-[#3B6685]">🧴${esc(
-                    om.name || "他の薬"
+                  `<span class="font-bold text-[#3B6685]">🧴${linkifySafe(
+                    om.name || "他の薬",
+                    lightLinkCls
                   )}${om.time ? " " + esc(om.time) : ""}</span>`
                 );
               });
             }
             (h.memos || []).forEach((m, idx) => {
               if (m && ov.memoShows && ov.memoShows[idx])
-                lines.push(`📝${esc(m)}`);
+                lines.push(`📝${linkifySafe(m, lightLinkCls)}`);
             });
             if (lines.length === 0 && getCombinedPhotosForItem(h).length === 0)
               return;
@@ -6276,7 +6308,8 @@
               topParts.push(
                 `<span class="font-bold">${sign}${formatYen(m.total)}</span>`
               );
-            if (ov.category && m.category) topParts.push(esc(m.category));
+            if (ov.category && m.category)
+              topParts.push(linkifySafe(m.category, lightLinkCls));
             if (ov.favRating) {
               const mb = renderFavStarBadges(m.favorite, m.rating, true);
               if (mb) topParts.push(mb);
@@ -6295,15 +6328,16 @@
                 .forEach((it) => {
                   const ib = renderFavStarBadges(it.favorite, it.rating, true);
                   lines.push(
-                    `・${esc(it.name || "明細")} ${formatYen(it.amount)}${
-                      ib ? " " + ib : ""
-                    }`
+                    `・${linkifySafe(
+                      it.name || "明細",
+                      lightLinkCls
+                    )} ${formatYen(it.amount)}${ib ? " " + ib : ""}`
                   );
                 });
             }
             (m.memos || []).forEach((memo, idx) => {
               if (memo && ov.memoShows && ov.memoShows[idx])
-                lines.push(`📝${esc(memo)}`);
+                lines.push(`📝${linkifySafe(memo, lightLinkCls)}`);
             });
             if (lines.length === 0 && getCombinedPhotosForItem(m).length === 0)
               return;
@@ -6327,8 +6361,9 @@
             const headParts = [];
             if (ov.title)
               headParts.push(
-                `<span class="font-bold">${meta.icon}${esc(
-                  a.title || meta.label
+                `<span class="font-bold">${meta.icon}${linkifySafe(
+                  a.title || meta.label,
+                  lightLinkCls
                 )}</span>`
               );
             if (ov.duration && Number(a.durationMinutes) > 0)
@@ -6353,9 +6388,10 @@
                 .forEach((mi) => {
                   const mib = renderFavStarBadges(mi.favorite, mi.rating, true);
                   lines.push(
-                    `・${mi.slot ? `[${esc(mi.slot)}]` : ""}${esc(mi.text)}${
-                      mib ? " " + mib : ""
-                    }`
+                    `・${mi.slot ? `[${esc(mi.slot)}]` : ""}${linkifySafe(
+                      mi.text,
+                      lightLinkCls
+                    )}${mib ? " " + mib : ""}`
                   );
                 });
             }
@@ -6371,16 +6407,20 @@
                       .filter(Boolean)
                   : [];
                 const locStr =
-                  locs.length > 0 ? ` 📍${esc(locs.join("・"))}` : "";
+                  locs.length > 0
+                    ? ` 📍${linkifySafe(locs.join("・"), lightLinkCls)}`
+                    : "";
                 if (text || locStr) {
-                  lines.push(`${am.icon}${esc(text)}${locStr}`);
+                  lines.push(
+                    `${am.icon}${linkifySafe(text, lightLinkCls)}${locStr}`
+                  );
                 }
               });
             }
 
             (a.memos || []).forEach((memo, idx) => {
               if (memo && ov.memoShows && ov.memoShows[idx])
-                lines.push(`📝${esc(memo)}`);
+                lines.push(`📝${linkifySafe(memo, lightLinkCls)}`);
             });
             if (lines.length === 0 && getCombinedPhotosForItem(a).length === 0)
               return;
@@ -6889,7 +6929,7 @@
                    style="background:${vc.bg}; border-color:${
               vc.border
             }; color:${vc.text};">
-                ⏳ ${esc(cd.text)}
+                ⏳ ${linkifyTextHtml(cd.text)}
               </div>
             `;
           });
@@ -6914,12 +6954,12 @@
                       )}</div>`
                     : ""
                 }
-                <div class="text-[10.5px] font-bold leading-relaxed break-words whitespace-normal">${esc(
+                <div class="text-[10.5px] font-bold leading-relaxed break-words whitespace-normal">${linkifyTextHtml(
                   s.title || "（無題の予定）"
                 )}</div>
                 ${
                   s.location
-                    ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${esc(
+                    ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${linkifyTextHtml(
                         s.location
                       )}</div>`
                     : ""
@@ -6928,12 +6968,12 @@
                   .filter(Boolean)
                   .map(
                     (m) =>
-                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${esc(
+                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${linkifyTextHtml(
                         m
                       )}</div>`
                   )
                   .join("")}
-                ${renderCardPhotosHtml(s, "w-8 h-8")}
+                ${renderCardPhotosHtml(s, "w-14 h-14")}
               </div>
             `;
           });
@@ -6962,7 +7002,7 @@
                   Number(t.status) === 2
                     ? "line-through opacity-80"
                     : "text-white"
-                }">${esc(t.title || "ToDo")}</div>
+                }">${linkifyTextHtml(t.title || "ToDo")}</div>
                 ${
                   t.category
                     ? `<div class="text-[8.5px] text-white/85">🏷${esc(
@@ -6972,7 +7012,7 @@
                 }
                 ${
                   t.location
-                    ? `<div class="text-[9px] text-white/90 break-words">📍${esc(
+                    ? `<div class="text-[9px] text-white/90 break-words">📍${linkifyTextHtml(
                         t.location
                       )}</div>`
                     : ""
@@ -6983,19 +7023,19 @@
                     const cst = getTodoStatusMeta(c.status);
                     return `<div class="text-[9px] mt-0.5 leading-snug text-white/95 break-words ${
                       Number(c.status) === 2 ? "line-through opacity-75" : ""
-                    }">${cst.icon}${esc(c.text)}</div>`;
+                    }">${cst.icon}${linkifyTextHtml(c.text)}</div>`;
                   })
                   .join("")}
                 ${(t.memos || [])
                   .filter(Boolean)
                   .map(
                     (m) =>
-                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 text-white break-words">📝${esc(
+                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 text-white break-words">📝${linkifyTextHtml(
                         m
                       )}</div>`
                   )
                   .join("")}
-                ${renderCardPhotosHtml(t, "w-8 h-8")}
+                ${renderCardPhotosHtml(t, "w-14 h-14")}
               </div>
             `;
           });
@@ -7008,7 +7048,7 @@
                 <div class="text-[9px] font-bold">✅ ToDo完了記録 ${esc(
                   t.completedTime || ""
                 )}</div>
-                <div class="text-[10px] font-bold break-words">${esc(
+                <div class="text-[10px] font-bold break-words">${linkifyTextHtml(
                   t.title || "ToDo"
                 )}</div>
               </div>
@@ -7042,14 +7082,14 @@
                 </div>
                 ${
                   h.title
-                    ? `<div class="text-[10px] font-semibold leading-relaxed break-words whitespace-normal mt-0.5">${esc(
+                    ? `<div class="text-[10px] font-semibold leading-relaxed break-words whitespace-normal mt-0.5">${linkifyTextHtml(
                         h.title
                       )}</div>`
                     : ""
                 }
                 ${
                   h.location
-                    ? `<div class="text-[9px] break-words">📍${esc(
+                    ? `<div class="text-[9px] break-words">📍${linkifyTextHtml(
                         h.location
                       )}</div>`
                     : ""
@@ -7058,7 +7098,7 @@
                   h.headache
                     ? `<div class="text-[9px] mt-0.5 font-semibold text-[#A34857] break-words">⚡頭痛 ${esc(
                         h.headacheTime
-                      )} ${esc(h.headacheMemo)}</div>`
+                      )} ${linkifyTextHtml(h.headacheMemo)}</div>`
                     : ""
                 }
                 ${hMeds
@@ -7066,27 +7106,27 @@
                     (med, idx) =>
                       `<div class="text-[9px] mt-0.5 font-semibold text-[#5E4A85] break-words">💊薬${
                         hMeds.length > 1 ? idx + 1 : ""
-                      } ${esc(med.time)} ${esc(med.memo)}</div>`
+                      } ${esc(med.time)} ${linkifyTextHtml(med.memo)}</div>`
                   )
                   .join("")}
                 ${oMeds
                   .map(
                     (om) =>
-                      `<div class="text-[9px] mt-0.5 font-semibold text-[#3B6685] break-words">🧴${esc(
+                      `<div class="text-[9px] mt-0.5 font-semibold text-[#3B6685] break-words">🧴${linkifyTextHtml(
                         om.name || "他の薬"
-                      )} ${esc(om.time)} ${esc(om.memo)}</div>`
+                      )} ${esc(om.time)} ${linkifyTextHtml(om.memo)}</div>`
                   )
                   .join("")}
                 ${(h.memos || [])
                   .filter(Boolean)
                   .map(
                     (m) =>
-                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${esc(
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${linkifyTextHtml(
                         m
                       )}</div>`
                   )
                   .join("")}
-                ${renderCardPhotosHtml(h, "w-8 h-8")}
+                ${renderCardPhotosHtml(h, "w-14 h-14")}
               </div>
             `;
           });
@@ -7133,7 +7173,7 @@
                       it.rating,
                       true
                     );
-                    return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">・${esc(
+                    return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">・${linkifyTextHtml(
                       it.name || "明細"
                     )} ${formatYen(it.amount)}${ib ? " " + ib : ""}</div>`;
                   })
@@ -7142,12 +7182,12 @@
                   .filter(Boolean)
                   .map(
                     (memo) =>
-                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${esc(
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${linkifyTextHtml(
                         memo
                       )}</div>`
                   )
                   .join("")}
-                ${renderCardPhotosHtml(m, "w-8 h-8")}
+                ${renderCardPhotosHtml(m, "w-14 h-14")}
               </div>
             `;
           });
@@ -7164,7 +7204,7 @@
                    class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
                 <div class="text-[10px] font-bold break-words">${
                   meta.icon
-                } ${esc(a.title || meta.label)} ${
+                } ${linkifyTextHtml(a.title || meta.label)} ${
               ab ? `<span class="text-[8.5px]">${ab}</span>` : ""
             }</div>
                 <div class="text-[9px] font-semibold">${
@@ -7193,7 +7233,9 @@
                           );
                           return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">・${
                             mi.slot ? `[${esc(mi.slot)}]` : ""
-                          }${esc(mi.text)}${mib ? " " + mib : ""}</div>`;
+                          }${linkifyTextHtml(mi.text)}${
+                            mib ? " " + mib : ""
+                          }</div>`;
                         })
                         .join("")
                     : ""
@@ -7215,10 +7257,14 @@
                                 .filter(Boolean)
                             : [];
                           const locText =
-                            locs.length > 0 ? ` 📍${esc(locs.join("・"))}` : "";
+                            locs.length > 0
+                              ? ` 📍${linkifyTextHtml(locs.join("・"))}`
+                              : "";
                           return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">${
                             am.icon
-                          } ${esc(ai.text || am.label)}${locText}</div>`;
+                          } ${linkifyTextHtml(
+                            ai.text || am.label
+                          )}${locText}</div>`;
                         })
                         .join("")
                     : ""
@@ -7227,12 +7273,12 @@
                   .filter(Boolean)
                   .map(
                     (memo) =>
-                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${esc(
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${linkifyTextHtml(
                         memo
                       )}</div>`
                   )
                   .join("")}
-                ${renderCardPhotosHtml(a, "w-8 h-8")}
+                ${renderCardPhotosHtml(a, "w-14 h-14")}
                 ${
                   a.type === "study"
                     ? `<button type="button" data-study-review="${a.id}" class="mt-1.5 w-full py-0.5 rounded bg-white/80 text-[9px] font-bold text-pastel-skyText border border-blue-200">🔁 復習プラン</button>`
@@ -7263,7 +7309,7 @@
                     }" class="flex-1 min-w-0 cursor-pointer break-words leading-snug ${
                       log.done ? "line-through opacity-60" : "text-cream-800"
                     }">
-                        ${esc(task.name)}
+                        ${linkifyTextHtml(task.name)}
                         ${
                           log.time
                             ? `<span class="text-[8px] text-cream-500 ml-0.5">${esc(
@@ -7273,7 +7319,7 @@
                         }
                         ${
                           log.memo
-                            ? `<div class="text-[8.5px] text-cream-500">📝${esc(
+                            ? `<div class="text-[8.5px] text-cream-500">📝${linkifyTextHtml(
                                 log.memo
                               )}</div>`
                             : ""
@@ -7862,6 +7908,18 @@
         const searchPayload = collectCalendarSearchHits();
         const isHit = searchPayload.matchedDates.has(dateStr);
 
+        const linkCls =
+          "underline font-bold break-all text-white hover:opacity-85";
+        const lightLinkCls =
+          "underline font-bold break-all text-[#2B6CB0] hover:opacity-85";
+
+        const linkifySafe = (val, cls = lightLinkCls) => {
+          if (typeof linkifyTextHtml === "function") {
+            return linkifyTextHtml(val, cls);
+          }
+          return esc(val);
+        };
+
         const walkTotal = rec.activity
           .filter((a) => a.type === "walk")
           .reduce((s, a) => s + (Number(a.durationMinutes) || 0), 0);
@@ -7964,7 +8022,7 @@
                    style="background:${vc.bg}; border-color:${
               vc.border
             }; color:${vc.text};">
-                ⏳ ${esc(cd.text)}
+                ⏳ ${linkifySafe(cd.text, linkCls)}
               </div>
             `;
           });
@@ -8011,13 +8069,15 @@
                               <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
                             </div>
                           </div>
-                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
-                            s.title || "（無題の予定）"
+                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${linkifySafe(
+                            s.title || "（無題の予定）",
+                            linkCls
                           )}</div>
                           ${
                             s.location
-                              ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
-                                  s.location
+                              ? `<div class="text-xs mt-0.5 opacity-95">📍 ${linkifySafe(
+                                  s.location,
+                                  linkCls
                                 )}</div>`
                               : ""
                           }
@@ -8025,12 +8085,13 @@
                             .filter(Boolean)
                             .map(
                               (m) =>
-                                `<div class="text-xs mt-1.5 leading-relaxed bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                  m
+                                `<div class="text-xs mt-1.5 leading-relaxed bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifySafe(
+                                  m,
+                                  linkCls
                                 )}</div>`
                             )
                             .join("")}
-                          ${renderCardPhotosHtml(s, "w-14 h-14")}
+                          ${renderCardPhotosHtml(s, "w-20 h-20")}
                         </div>
                       `;
                     })
@@ -8088,11 +8149,12 @@
                             Number(t.status) === 2
                               ? "line-through opacity-80"
                               : "text-white"
-                          }">${esc(t.title || "ToDo")}</div>
+                          }">${linkifySafe(t.title || "ToDo", linkCls)}</div>
                           ${
                             t.location
-                              ? `<div class="text-xs text-white/90 mt-0.5">📍 ${esc(
-                                  t.location
+                              ? `<div class="text-xs text-white/90 mt-0.5">📍 ${linkifySafe(
+                                  t.location,
+                                  linkCls
                                 )}</div>`
                               : ""
                           }
@@ -8110,19 +8172,23 @@
                                 Number(c.status) === 2
                                   ? "line-through opacity-75"
                                   : ""
-                              }">${linkifyTextHtml(c.text)}</span></button>`;
+                              }">${linkifySafe(
+                                c.text,
+                                linkCls
+                              )}</span></button>`;
                             })
                             .join("")}
                           ${(t.memos || [])
                             .filter(Boolean)
                             .map(
                               (m) =>
-                                `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 mt-1 leading-relaxed text-white break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                  m
+                                `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 mt-1 leading-relaxed text-white break-words whitespace-pre-wrap">📝 ${linkifySafe(
+                                  m,
+                                  linkCls
                                 )}</div>`
                             )
                             .join("")}
-                          ${renderCardPhotosHtml(t, "w-14 h-14")}
+                          ${renderCardPhotosHtml(t, "w-20 h-20")}
                         </div>
                       </div>
                     </div>
@@ -8139,13 +8205,15 @@
                       <span>✅ ToDo完了記録</span>
                       <span>${esc(t.completedTime || "")}</span>
                     </div>
-                    <div class="text-sm font-bold mt-0.5 break-words">${esc(
-                      t.title || "ToDo"
+                    <div class="text-sm font-bold mt-0.5 break-words">${linkifySafe(
+                      t.title || "ToDo",
+                      linkCls
                     )}</div>
                     ${
                       t.location
-                        ? `<div class="text-xs opacity-90">📍 ${esc(
-                            t.location
+                        ? `<div class="text-xs opacity-90">📍 ${linkifySafe(
+                            t.location,
+                            linkCls
                           )}</div>`
                         : ""
                     }
@@ -8202,15 +8270,17 @@
                           </div>
                           ${
                             h.title
-                              ? `<div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
-                                  h.title
+                              ? `<div class="text-sm font-bold mt-1 leading-relaxed break-words">${linkifySafe(
+                                  h.title,
+                                  lightLinkCls
                                 )}</div>`
                               : ""
                           }
                           ${
                             h.location
-                              ? `<div class="text-xs opacity-90 mt-0.5">📍 ${esc(
-                                  h.location
+                              ? `<div class="text-xs opacity-90 mt-0.5">📍 ${linkifySafe(
+                                  h.location,
+                                  lightLinkCls
                                 )}</div>`
                               : ""
                           }
@@ -8223,7 +8293,10 @@
                                       : ""
                                   } ${
                                     h.headacheMemo
-                                      ? `：${esc(h.headacheMemo)}`
+                                      ? `：${linkifySafe(
+                                          h.headacheMemo,
+                                          lightLinkCls
+                                        )}`
                                       : ""
                                   }</div>`
                                 : ""
@@ -8234,17 +8307,28 @@
                                   `<div class="text-xs bg-white/75 text-[#5E4A85] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">💊 頭痛薬${
                                     hMeds.length > 1 ? `(${idx + 1}回目)` : ""
                                   } ${med.time ? `(${esc(med.time)})` : ""} ${
-                                    med.memo ? `：${esc(med.memo)}` : ""
+                                    med.memo
+                                      ? `：${linkifySafe(
+                                          med.memo,
+                                          lightLinkCls
+                                        )}`
+                                      : ""
                                   }</div>`
                               )
                               .join("")}
                             ${oMeds
                               .map(
                                 (om) =>
-                                  `<div class="text-xs bg-white/75 text-[#3B6685] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">🧴 ${esc(
-                                    om.name || "他の薬"
+                                  `<div class="text-xs bg-white/75 text-[#3B6685] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">🧴 ${linkifySafe(
+                                    om.name || "他の薬",
+                                    lightLinkCls
                                   )} ${om.time ? `(${esc(om.time)})` : ""} ${
-                                    om.memo ? `：${esc(om.memo)}` : ""
+                                    om.memo
+                                      ? `：${linkifySafe(
+                                          om.memo,
+                                          lightLinkCls
+                                        )}`
+                                      : ""
                                   }</div>`
                               )
                               .join("")}
@@ -8252,12 +8336,13 @@
                               .filter(Boolean)
                               .map(
                                 (m) =>
-                                  `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                    m
+                                  `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifySafe(
+                                    m,
+                                    lightLinkCls
                                   )}</div>`
                               )
                               .join("")}
-                            ${renderCardPhotosHtml(h, "w-14 h-14")}
+                            ${renderCardPhotosHtml(h, "w-20 h-20")}
                           </div>
                         </div>
                       `;
@@ -8289,12 +8374,16 @@
                             log.done
                               ? "line-through text-cream-400"
                               : "text-cream-800"
-                          }">${esc(task.name)}</div>
+                          }">${linkifySafe(task.name, lightLinkCls)}</div>
                           ${
                             log.time || log.memo
                               ? `<div class="text-[11px] text-cream-500 mt-0.5 leading-relaxed whitespace-pre-wrap">${
                                   log.time ? `🕒${esc(log.time)} ` : ""
-                                }${log.memo ? `📝${esc(log.memo)}` : ""}</div>`
+                                }${
+                                  log.memo
+                                    ? `📝${linkifySafe(log.memo, lightLinkCls)}`
+                                    : ""
+                                }</div>`
                               : ""
                           }
                         </div>
@@ -8386,8 +8475,9 @@
                                     it.rating,
                                     true
                                   );
-                                  return `<div class="flex justify-between items-start text-xs leading-relaxed gap-2"><span class="break-words">${esc(
-                                    it.name || "項目"
+                                  return `<div class="flex justify-between items-start text-xs leading-relaxed gap-2"><span class="break-words">${linkifySafe(
+                                    it.name || "項目",
+                                    lightLinkCls
                                   )}${
                                     ib
                                       ? ` <span class="text-[10px] font-bold">${ib}</span>`
@@ -8405,12 +8495,13 @@
                             .filter(Boolean)
                             .map(
                               (memo) =>
-                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                  memo
+                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifySafe(
+                                  memo,
+                                  lightLinkCls
                                 )}</div>`
                             )
                             .join("")}
-                          ${renderCardPhotosHtml(m, "w-14 h-14")}
+                          ${renderCardPhotosHtml(m, "w-20 h-20")}
                         </div>
                       `;
                     })
@@ -8466,8 +8557,9 @@
                               ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${ab}</div>`
                               : ""
                           }
-                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
-                            a.title || meta.label
+                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${linkifySafe(
+                            a.title || meta.label,
+                            lightLinkCls
                           )}</div>
                           <div class="text-[11px] opacity-85 mt-0.5">${
                             a.time ? `🕒 ${esc(a.time)} ` : ""
@@ -8500,7 +8592,10 @@
                                           mi.slot
                                         )}]</span> `
                                       : ""
-                                  }${esc(mi.text)}</span>${
+                                  }${linkifySafe(
+                                    mi.text,
+                                    lightLinkCls
+                                  )}</span>${
                                     mib
                                       ? `<span class="text-[10px] font-bold shrink-0">${mib}</span>`
                                       : ""
@@ -8532,14 +8627,16 @@
                                     : [];
                                   const locText =
                                     locs.length > 0
-                                      ? ` <span class="text-[11px] opacity-85">📍${esc(
-                                          locs.join("・")
+                                      ? ` <span class="text-[11px] opacity-85">📍${linkifySafe(
+                                          locs.join("・"),
+                                          lightLinkCls
                                         )}</span>`
                                       : "";
                                   return `<div class="text-xs leading-relaxed break-words whitespace-pre-wrap">${
                                     am.icon
-                                  } ${esc(
-                                    ai.text || am.label
+                                  } ${linkifySafe(
+                                    ai.text || am.label,
+                                    lightLinkCls
                                   )}${locText}</div>`;
                                 })
                                 .join("")}
@@ -8551,12 +8648,13 @@
                             .filter(Boolean)
                             .map(
                               (m) =>
-                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                  m
+                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifySafe(
+                                  m,
+                                  lightLinkCls
                                 )}</div>`
                             )
                             .join("")}
-                          ${renderCardPhotosHtml(a, "w-14 h-14")}
+                          ${renderCardPhotosHtml(a, "w-20 h-20")}
                           ${
                             a.type === "study"
                               ? `<button type="button" data-study-review="${a.id}" class="mt-2 w-full py-1.5 rounded-xl bg-white/85 text-pastel-skyText text-[11px] font-bold border border-blue-200">🔁 2日後・1週間後など復習プランに入れる</button>`
@@ -9588,6 +9686,16 @@
       function buildTodoCardHtml(t) {
         const st = getTodoStatusMeta(t.status);
         const isDone = Number(t.status) === 2;
+        const linkCls =
+          "underline font-bold break-all text-white hover:opacity-85";
+
+        const linkifySafe = (val) => {
+          if (typeof linkifyTextHtml === "function") {
+            return linkifyTextHtml(val, linkCls);
+          }
+          return esc(val);
+        };
+
         const cdText =
           t.countdownEnabled && t.date
             ? (() => {
@@ -9669,14 +9777,14 @@
                                 ? "line-through text-white/75"
                                 : "text-white"
                             }">
-                              ${t.pinned ? "📌 " : ""}${esc(
+                              ${t.pinned ? "📌 " : ""}${linkifySafe(
           t.title || t.contents?.[0]?.text || "（無題のToDo）"
         )}
                             </div>
 
                             ${
                               t.location
-                                ? `<div class="text-xs font-semibold text-white/90 mt-0.5 break-words">📍 ${esc(
+                                ? `<div class="text-xs font-semibold text-white/90 mt-0.5 break-words">📍 ${linkifySafe(
                                     t.location
                                   )}</div>`
                                 : ""
@@ -9714,7 +9822,7 @@
                                         Number(c.status) === 2
                                           ? "line-through opacity-70"
                                           : ""
-                                      }">${esc(c.text)}</span>
+                                      }">${linkifySafe(c.text)}</span>
                                       <span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded-lg shrink-0 ${
                                         cst.badgeClass
                                       }">${cst.shortLabel}</span>
@@ -9735,7 +9843,7 @@
                                   .filter(Boolean)
                                   .map(
                                     (m) =>
-                                      `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 text-white border border-white/20 break-words">📝 ${esc(
+                                      `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 text-white border border-white/20 break-words">📝 ${linkifySafe(
                                         m
                                       )}</div>`
                                   )
@@ -10397,6 +10505,15 @@
         const nowLabel = getCurrentTimeStr();
         const timedItems = items.filter((it) => it.startTime);
         const untimedItems = items.filter((it) => !it.startTime);
+        const linkCls =
+          "underline font-bold break-all text-[#2B6CB0] hover:opacity-85";
+
+        const linkifySafe = (val) => {
+          if (typeof linkifyTextHtml === "function") {
+            return linkifyTextHtml(val, linkCls);
+          }
+          return esc(val);
+        };
 
         const nowLineHtml = `
                       <div id="tt-now-marker" class="flex items-center gap-2 py-1 px-1 my-1">
@@ -10429,12 +10546,12 @@
                                 col.text
                               };">
                                 <div class="min-w-0">
-                                  <div class="text-xs font-bold truncate">📅 ${esc(
+                                  <div class="text-xs font-bold break-words">📅 ${linkifySafe(
                                     it.title
                                   )}</div>
                                   ${
                                     it.location
-                                      ? `<div class="text-[10px] opacity-85 truncate">📍${esc(
+                                      ? `<div class="text-[10px] opacity-85 break-words">📍${linkifySafe(
                                           it.location
                                         )}</div>`
                                       : ""
@@ -10492,6 +10609,15 @@
               ? 1440 - sMin + eMin
               : 0;
           const isCal = it.source === "calendar";
+          const photoList = Array.isArray(it.photos)
+            ? it.photos
+                .map((ph) =>
+                  typeof ph === "string"
+                    ? ph
+                    : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || ""
+                )
+                .filter(Boolean)
+            : [];
 
           html += `
                         <div ${
@@ -10544,36 +10670,31 @@
                               </div>
                               <div class="text-sm font-bold leading-snug break-words ${
                                 it.done ? "line-through opacity-60" : ""
-                              }">${esc(it.title)}</div>
+                              }">${linkifySafe(it.title)}</div>
                               ${
                                 it.location
-                                  ? `<div class="text-[11px] opacity-90 mt-0.5 break-words">📍 ${esc(
+                                  ? `<div class="text-[11px] opacity-90 mt-0.5 break-words">📍 ${linkifySafe(
                                       it.location
                                     )}</div>`
                                   : ""
                               }
-
-
                               ${
                                 it.memo
-                                  ? `<div class="text-[11px] bg-white/60 rounded-xl px-2 py-1 mt-1 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                  ? `<div class="text-[11px] bg-white/60 rounded-xl px-2 py-1 mt-1 break-words whitespace-pre-wrap">📝 ${linkifySafe(
                                       it.memo
                                     )}</div>`
                                   : ""
                               }
-                        ${
-                          Array.isArray(it.photos) && it.photos.length > 0
-                            ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${it.photos
-                                .map(
-                                  (ph) =>
-                                    `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-white/75 shrink-0" />`
-                                )
-                                .join("")}</div>`
-                            : ""
-                        }
-                      </div>
-
-
+                              ${
+                                photoList.length > 0
+                                  ? `<div class="flex gap-1.5 overflow-x-auto no-scrollbar mt-1.5">${photoList
+                                      .map(
+                                        (src) =>
+                                          `<img src="${src}" class="w-14 h-14 rounded-lg object-cover border border-white/75 shrink-0" />`
+                                      )
+                                      .join("")}</div>`
+                                  : ""
+                              }
                             </div>
 
                             ${
@@ -17597,6 +17718,33 @@
             : null
           : null;
 
+        const linkedRec = linkedInfo && linkedInfo.rec ? linkedInfo.rec : null;
+        const formatRecTimeLabel = (recObj) => {
+          if (!recObj) return "";
+          if (recObj.startTime && recObj.endTime) {
+            return `${recObj.startTime} 〜 ${recObj.endTime}`;
+          }
+          return recObj.startTime || recObj.time || "";
+        };
+        const detailTimeText = formatRecTimeLabel(linkedRec);
+        const detailLocText =
+          (linkedRec &&
+            (typeof getItemLocations === "function"
+              ? getItemLocations(linkedRec).join("・")
+              : linkedRec.location)) ||
+          (selectedPhoto && selectedPhoto.location) ||
+          "";
+        const linkedRecPhotos =
+          linkedRec && typeof getCombinedPhotosForItem === "function"
+            ? getCombinedPhotosForItem(linkedRec)
+                .map((ph) =>
+                  typeof ph === "string"
+                    ? ph
+                    : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || ""
+                )
+                .filter(Boolean)
+            : [];
+
         const filterCats = [
           { id: "all", label: "すべて" },
           { id: "schedule", label: "📌予定" },
@@ -17643,7 +17791,7 @@
                     <h3 class="text-sm font-bold text-cream-800">📸 記録写真一覧（全 ${
                       allPhotos.length
                     }枚）</h3>
-                    <p class="text-[10.5px] text-cream-500">写真をタップすると紐づいた記録の詳細が表示されます</p>
+                    <p class="text-[10.5px] text-cream-500">カードをタップで詳細表示・写真タップでアップ表示</p>
                   </div>
                   <button id="ph-btn-pick" type="button" class="px-3 py-2 rounded-2xl bg-[#C99464] text-white text-xs font-bold shrink-0 active:scale-95 transition">＋ 写真追加</button>
                   <input id="ph-file-input" type="file" accept="image/*" multiple class="hidden" />
@@ -17786,66 +17934,162 @@
 
                   <img src="${selectedPhoto.dataUrl}" alt="${esc(
                       selectedPhoto.title || "選択写真"
-                    )}" class="w-full max-h-72 object-contain rounded-2xl bg-white border border-cream-200" />
+                    )}" class="w-full max-h-72 object-contain rounded-2xl bg-white border border-cream-200 cursor-zoom-in" />
+
+                  <button id="ph-zoom-selected" type="button" class="w-full py-1.5 rounded-xl bg-white border border-cream-300 text-[11px] font-bold text-cream-800 active:scale-95 transition">
+                    🔍 写真をアップ（拡大）で見る
+                  </button>
 
                   <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-1.5 text-xs">
-                    <div class="flex items-center justify-between text-[11px] text-cream-600 font-bold">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-cream-700 font-bold">
                       <span>📅 ${
                         selectedPhoto.date
                           ? formatDisplayDate(selectedPhoto.date, true)
                           : "日付なし"
                       }</span>
                       ${
-                        selectedPhoto.location
-                          ? `<div class="flex flex-wrap gap-1.5 justify-end">
-                              ${String(selectedPhoto.location)
-                                .split("・")
-                                .map((s) => s.trim())
-                                .filter(Boolean)
+                        detailTimeText
+                          ? `<span class="px-2 py-0.5 rounded-full bg-cream-100 border border-cream-200 text-[#A87544]">🕒 ${esc(
+                              detailTimeText
+                            )}</span>`
+                          : `<span class="text-[10px] text-cream-400">🕒 時間未設定</span>`
+                      }
+                    </div>
+
+                    ${
+                      detailLocText
+                        ? `<div class="flex flex-wrap gap-1.5 pt-0.5">
+                            ${String(detailLocText)
+                              .split("・")
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                              .map(
+                                (loc) => `
+                                <button type="button" data-ph-detail-loc="${esc(
+                                  loc
+                                )}" class="px-2.5 py-1 rounded-xl bg-cream-100 hover:bg-cream-200 border border-cream-300 text-[11px] font-bold text-cream-800 active:scale-95 transition">
+                                  📍 ${esc(loc)}
+                                </button>
+                              `
+                              )
+                              .join("")}
+                          </div>`
+                        : ""
+                    }
+
+                    ${
+                      linkedRec
+                        ? `
+                      <div class="font-bold text-cream-800 pt-0.5 break-words">
+                        記録内容：${esc(
+                          linkedRec.title ||
+                            linkedRec.category ||
+                            selectedPhoto.catLabel
+                        )}
+                      </div>
+                      ${
+                        Number(linkedRec.total) > 0
+                          ? `<div class="text-xs font-bold text-pastel-peachText">💰 ${
+                              linkedRec.type === "income" ? "+" : "-"
+                            }${formatYen(linkedRec.total)}（${esc(
+                              linkedRec.category || ""
+                            )}${
+                              linkedRec.paymentMethod
+                                ? ` / 💳${esc(linkedRec.paymentMethod)}`
+                                : ""
+                            }）</div>`
+                          : ""
+                      }
+                      ${
+                        Array.isArray(linkedRec.items) &&
+                        linkedRec.items.filter((i) => i && (i.name || i.amount))
+                          .length > 0
+                          ? `<div class="bg-cream-50 rounded-xl p-2 border border-cream-200/80 space-y-0.5">
+                              ${linkedRec.items
+                                .filter((i) => i && (i.name || i.amount))
                                 .map(
-                                  (loc) => `
-                                  <button type="button" data-ph-detail-loc="${esc(
-                                    loc
-                                  )}" class="px-3 py-1.5 rounded-xl bg-cream-100 hover:bg-cream-200 border border-cream-300 text-[11px] font-bold text-cream-800 active:scale-95 transition">
-                                    📍 ${esc(loc)}
-                                  </button>
-                                `
+                                  (i) =>
+                                    `<div class="text-[11px] flex justify-between gap-2 text-cream-800"><span>・${esc(
+                                      i.name || "明細"
+                                    )}</span><span class="font-bold shrink-0">${formatYen(
+                                      i.amount
+                                    )}</span></div>`
                                 )
                                 .join("")}
                             </div>`
                           : ""
                       }
-                    </div>
-                    ${
-                      linkedInfo && linkedInfo.rec
-                        ? `
-                      <div class="font-bold text-cream-800 pt-0.5 break-words">
-                        記録内容：${esc(
-                          linkedInfo.rec.title ||
-                            linkedInfo.rec.category ||
-                            selectedPhoto.catLabel
-                        )}
-                      </div>
                       ${
-                        Number(linkedInfo.rec.total) > 0
-                          ? `<div class="text-xs font-bold text-pastel-peachText">💰 ${formatYen(
-                              linkedInfo.rec.total
-                            )}（${esc(linkedInfo.rec.category || "")}）</div>`
-                          : ""
-                      }
-                      ${
-                        Number(linkedInfo.rec.durationMinutes) > 0
-                          ? `<div class="text-xs font-bold text-pastel-mintText">⏱ ${formatMinutes(
-                              linkedInfo.rec.durationMinutes
+                        Number(linkedRec.durationMinutes) > 0
+                          ? `<div class="text-xs font-bold text-pastel-mintText">⏱ 所要時間：${formatMinutes(
+                              linkedRec.durationMinutes
                             )}</div>`
                           : ""
                       }
                       ${
-                        Array.isArray(linkedInfo.rec.memos) &&
-                        linkedInfo.rec.memos.filter(Boolean).length > 0
+                        Array.isArray(linkedRec.activityItems) &&
+                        linkedRec.activityItems.filter((ai) => ai && ai.text)
+                          .length > 0
+                          ? `<div class="bg-cream-50 rounded-xl p-2 border border-cream-200/80 space-y-0.5">
+                              ${linkedRec.activityItems
+                                .filter((ai) => ai && ai.text)
+                                .map((ai) => {
+                                  const am =
+                                    typeof getActivityMeta === "function"
+                                      ? getActivityMeta(
+                                          ai.type || linkedRec.type
+                                        )
+                                      : { icon: "✨", label: "" };
+                                  return `<div class="text-[11px] text-cream-800 break-words">${
+                                    am.icon
+                                  } ${esc(ai.text)}</div>`;
+                                })
+                                .join("")}
+                            </div>`
+                          : ""
+                      }
+                      ${
+                        Array.isArray(linkedRec.mealItems) &&
+                        linkedRec.mealItems.filter((mi) => mi && mi.text)
+                          .length > 0
+                          ? `<div class="bg-cream-50 rounded-xl p-2 border border-cream-200/80 space-y-0.5">
+                              ${linkedRec.mealItems
+                                .filter((mi) => mi && mi.text)
+                                .map(
+                                  (mi) =>
+                                    `<div class="text-[11px] text-cream-800 break-words">🍽️ ${
+                                      mi.slot ? `[${esc(mi.slot)}] ` : ""
+                                    }${esc(mi.text)}</div>`
+                                )
+                                .join("")}
+                            </div>`
+                          : ""
+                      }
+                      ${
+                        Array.isArray(linkedRec.memos) &&
+                        linkedRec.memos.filter(Boolean).length > 0
                           ? `<div class="text-[11px] text-cream-700 bg-cream-50 rounded-xl p-2 whitespace-pre-wrap break-words">📝 ${esc(
-                              linkedInfo.rec.memos.filter(Boolean).join(" / ")
+                              linkedRec.memos.filter(Boolean).join(" / ")
                             )}</div>`
+                          : ""
+                      }
+                      ${
+                        linkedRecPhotos.length > 1
+                          ? `<div class="pt-1 space-y-1">
+                              <div class="text-[10.5px] font-bold text-cream-600">この記録の他の写真（全${
+                                linkedRecPhotos.length
+                              }枚・タップでアップ）</div>
+                              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                                ${linkedRecPhotos
+                                  .map(
+                                    (src, idx) =>
+                                      `<img src="${src}" alt="関連写真 ${
+                                        idx + 1
+                                      }" class="w-14 h-14 rounded-xl object-cover border border-cream-200 shrink-0 cursor-zoom-in" />`
+                                  )
+                                  .join("")}
+                              </div>
+                            </div>`
                           : ""
                       }
                       <button id="ph-open-linked-rec" type="button" class="w-full mt-1 py-2 rounded-xl bg-[#C99464] text-white text-xs font-bold active:scale-95 transition">
@@ -17876,7 +18120,7 @@
                     <span class="text-xs font-bold text-cream-800">🖼️ 思い出まとめ画像</span>
                     <a href="${pv.collageUrl}" download="CreamLife_collage.png" class="px-3 py-1 rounded-xl bg-[#8BA88E] text-white text-[11px] font-bold">PNG保存</a>
                   </div>
-                  <img src="${pv.collageUrl}" alt="まとめ画像" class="w-full rounded-2xl border border-cream-200" />
+                  <img src="${pv.collageUrl}" alt="まとめ画像" class="w-full rounded-2xl border border-cream-200 cursor-zoom-in" />
                 </div>
               `
                   : ""
@@ -17931,15 +18175,19 @@
                           .map(([dStr, phList]) => {
                             const ph = phList[0];
                             if (!ph) return "";
+                            const dateLabel =
+                              dStr === "日付なし"
+                                ? "日付なし"
+                                : formatDisplayDate(dStr, true);
                             return `
-                              <button type="button" data-ph-select="${
+                              <div role="button" tabindex="0" data-ph-select="${
                                 ph.id
-                              }" class="rounded-2xl overflow-hidden border-2 bg-white text-left transition ${
+                              }" class="rounded-2xl overflow-hidden border-2 bg-white text-left transition cursor-pointer active:scale-[0.98] flex flex-col ${
                               selectedPhoto && selectedPhoto.id === ph.id
                                 ? "border-[#C99464] ring-2 ring-[#C99464]"
                                 : "border-cream-200"
                             }">
-                                <div class="relative">
+                                <div class="relative shrink-0">
                                   <img src="${ph.dataUrl}" alt="${esc(
                               ph.title || ph.name || "写真"
                             )}" class="w-full h-24 object-cover block" />
@@ -17954,17 +18202,15 @@
                                       : ""
                                   }
                                 </div>
-                                <div class="p-1.5">
-                                  <div class="text-[9.5px] font-bold text-[#A87544] truncate">${esc(
-                                    dStr === "日付なし"
-                                      ? "日付なし"
-                                      : formatDisplayDate(dStr, true)
+                                <div class="p-2 space-y-0.5 flex-1">
+                                  <div class="text-[10px] font-bold text-[#A87544] leading-tight break-words">📅 ${esc(
+                                    dateLabel
                                   )}</div>
-                                  <div class="text-[10px] font-bold text-cream-800 truncate">${esc(
+                                  <div class="text-[10.5px] font-bold text-cream-800 truncate">${esc(
                                     ph.title || ph.name || "写真"
                                   )}</div>
                                 </div>
-                              </button>
+                              </div>
                             `;
                           })
                           .join("")}
@@ -17988,9 +18234,9 @@
                           ${phList
                             .map(
                               (ph) => `
-                            <button type="button" data-ph-select="${
+                            <div role="button" tabindex="0" data-ph-select="${
                               ph.id
-                            }" class="rounded-2xl overflow-hidden border-2 bg-cream-50 text-left transition ${
+                            }" class="rounded-2xl overflow-hidden border-2 bg-cream-50 text-left transition cursor-pointer active:scale-[0.98] ${
                                 selectedPhoto && selectedPhoto.id === ph.id
                                   ? "border-[#C99464] ring-2 ring-[#C99464]"
                                   : "border-cream-200"
@@ -18003,12 +18249,12 @@
                                   ph.catCls
                                 }">${esc(ph.catLabel)}</span>
                               </div>
-                              <div class="p-1.5">
-                                <div class="text-[10px] font-bold text-cream-800 truncate">${esc(
+                              <div class="p-2">
+                                <div class="text-[10.5px] font-bold text-cream-800 truncate">${esc(
                                   ph.title || ph.name || "写真"
                                 )}</div>
                               </div>
-                            </button>
+                            </div>
                           `
                             )
                             .join("")}
@@ -18142,13 +18388,30 @@
           };
         });
 
-        container.querySelectorAll("[data-ph-select]").forEach((btn) => {
-          btn.onclick = () => {
-            pv.selectedId = btn.dataset.phSelect;
+        container.querySelectorAll("[data-ph-select]").forEach((card) => {
+          card.onclick = () => {
+            pv.selectedId = card.dataset.phSelect;
             pv.ocrText = "";
             renderPhotoManagerView(container);
           };
         });
+
+        const zoomSelectedBtn = document.getElementById("ph-zoom-selected");
+        if (zoomSelectedBtn && selectedPhoto && selectedPhoto.dataUrl) {
+          zoomSelectedBtn.onclick = () => {
+            if (typeof openPhotoLightboxModal === "function") {
+              openPhotoLightboxModal(
+                [
+                  {
+                    src: selectedPhoto.dataUrl,
+                    name: selectedPhoto.title || selectedPhoto.name || "写真",
+                  },
+                ],
+                0
+              );
+            }
+          };
+        }
 
         container.querySelectorAll("[data-open-loc]").forEach((btn) => {
           btn.onclick = (e) => {
@@ -18557,20 +18820,17 @@
       // =========================================================================
       // 5.10. URL自動リンク化＆色付きまとめ共有（シンプル版）
       // =========================================================================
-      function linkifyTextHtml(rawText) {
+      function linkifyTextHtml(
+        rawText,
+        linkClass = "underline font-bold break-all"
+      ) {
         const str = String(rawText ?? "");
-        const parts = str.split(/(https?:\/\/\S+)/g);
+        const parts = str.split(/(https?:\/\/[^\s<>"']+)/g);
         return parts
           .map((part) => {
-            if (/^https?:\/\/\S+$/.test(part)) {
+            if (/^https?:\/\/[^\s<>"']+$/.test(part)) {
               const safeUrl = esc(part);
-              return (
-                '<a href="' +
-                safeUrl +
-                '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="underline font-bold text-[#2B6CB0] break-all">🔗' +
-                safeUrl +
-                "</a>"
-              );
+              return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="${linkClass}">🔗${safeUrl}</a>`;
             }
             return esc(part);
           })
@@ -19388,6 +19648,95 @@
         document.body.appendChild(modal);
       }
 
+      function applyAnalyticsLinksOnly(rootEl) {
+        if (!rootEl || typeof linkifyTextHtml !== "function") return;
+
+        const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            if (
+              !node ||
+              !node.nodeValue ||
+              !/https?:\/\/\S+/.test(node.nodeValue)
+            ) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            if (
+              parent.closest(
+                "a, button, input, textarea, select, script, style"
+              )
+            ) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        });
+
+        const textNodes = [];
+        while (walker.nextNode()) {
+          textNodes.push(walker.currentNode);
+        }
+
+        textNodes.forEach((tn) => {
+          const parent = tn.parentElement;
+          if (!parent) return;
+          const span = document.createElement("span");
+          span.innerHTML = linkifyTextHtml(
+            tn.nodeValue,
+            "underline font-bold break-all text-[#2B6CB0] hover:opacity-85"
+          );
+          parent.replaceChild(span, tn);
+        });
+      }
+
+      function applyAnalyticsLinksOnly(rootEl) {
+        if (!rootEl || typeof linkifyTextHtml !== "function") return;
+
+        const nodes = [];
+        const walk = (el) => {
+          if (!el || !el.childNodes) return;
+          const tag = el.tagName ? el.tagName.toUpperCase() : "";
+          if (
+            tag === "A" ||
+            tag === "BUTTON" ||
+            tag === "INPUT" ||
+            tag === "TEXTAREA" ||
+            tag === "SELECT" ||
+            tag === "SCRIPT" ||
+            tag === "STYLE"
+          ) {
+            return;
+          }
+          Array.from(el.childNodes).forEach((ch) => {
+            if (ch.nodeType === 3) {
+              const txt = ch.nodeValue || "";
+              if (
+                txt.indexOf("http://") !== -1 ||
+                txt.indexOf("https://") !== -1
+              ) {
+                nodes.push(ch);
+              }
+            } else if (ch.nodeType === 1) {
+              walk(ch);
+            }
+          });
+        };
+
+        walk(rootEl);
+
+        nodes.forEach((tn) => {
+          const parent = tn.parentNode;
+          if (!parent) return;
+          const span = document.createElement("span");
+          span.innerHTML = linkifyTextHtml(
+            tn.nodeValue || "",
+            "underline font-bold break-all text-[#2B6CB0] hover:opacity-85"
+          );
+          parent.replaceChild(span, tn);
+        });
+      }
+
       function renderAnalyticsView(container) {
         const an = state.analytics || (state.analytics = {});
         if (!an.tab) {
@@ -19725,6 +20074,7 @@
         const resultsArea = document.getElementById("an-results-area");
         if (an.tab === "map" && typeof renderLocationMapView === "function") {
           renderLocationMapView(resultsArea || container);
+          applyAnalyticsLinksOnly(resultsArea || container);
           return;
         }
         if (
@@ -19732,10 +20082,12 @@
           typeof renderPhotoManagerView === "function"
         ) {
           renderPhotoManagerView(resultsArea || container);
+          applyAnalyticsLinksOnly(resultsArea || container);
           return;
         }
 
         renderAnalyticsResultsOnly(container);
+        applyAnalyticsLinksOnly(container);
       }
 
       // =========================================================================
