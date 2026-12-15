@@ -6086,22 +6086,44 @@
         const rec = getDayRecords(dateStr);
         const f = state.data.overviewFilter || {};
         const textCls = compact
-          ? "text-[8px] leading-[1.25]"
-          : "text-[9.5px] leading-[1.3]";
-        const padCls = compact ? "px-0.5 py-0.5" : "px-1 py-0.5";
+          ? "text-[8.5px] leading-[1.3]"
+          : "text-[10px] leading-[1.35]";
+        const padCls = compact ? "px-1 py-0.5" : "px-1.5 py-1";
         const blocks = [];
+
+        const pushBlockWithPhotos = (
+          htmlInner,
+          styleAttr,
+          clsExtra,
+          sourceItem
+        ) => {
+          const photoHtml =
+            typeof renderCardPhotosHtml === "function"
+              ? renderCardPhotosHtml(
+                  sourceItem,
+                  compact ? "w-6 h-6" : "w-8 h-8"
+                )
+              : "";
+          blocks.push(`
+            <div class="${padCls} mb-1 rounded-md border break-words whitespace-normal ${textCls} ${clsExtra}" style="${styleAttr}">
+              ${htmlInner}${photoHtml}
+            </div>
+          `);
+        };
 
         if (f.countdown !== false) {
           getCountdownsForDate(dateStr).forEach((cd) => {
             const vc = getVividColorObj(cd.color?.id || "rose");
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm font-bold border-l-2 break-words whitespace-normal ${textCls}"
-                               style="background:${vc.bg}; border-color:${
-              vc.border
-            }; color:${vc.text};">
-                            ⏳${esc(cd.text)}
-                          </div>
-                        `);
+            const srcObj =
+              cd.kind === "todo"
+                ? (state.data.todos || []).find((x) => x.id === cd.id)
+                : (state.data.schedules || []).find((x) => x.id === cd.id);
+            pushBlockWithPhotos(
+              `<div class="font-bold">⏳${esc(cd.text)}</div>`,
+              `background:${vc.bg}; border-color:${vc.border}; color:${vc.text};`,
+              "border-l-2",
+              srcObj
+            );
           });
         }
 
@@ -6122,16 +6144,15 @@
               if (m && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(m)}`);
             });
-            if (lines.length === 0) return;
+            if (lines.length === 0 && getCombinedPhotosForItem(s).length === 0)
+              return;
             const c = getVividColorObj(s.color);
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}"
-                               style="background:${c.bg}; border-color:${
-              c.border
-            }; color:${c.text};">
-                            ${lines.join("<br/>")}
-                          </div>
-                        `);
+            pushBlockWithPhotos(
+              lines.join("<br/>"),
+              `background:${c.bg}; border-color:${c.border}; color:${c.text};`,
+              "",
+              s
+            );
           });
         }
 
@@ -6165,24 +6186,23 @@
               if (m && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(m)}`);
             });
-            if (lines.length === 0) return;
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}" style="${getVividTodoStyle(
+            if (lines.length === 0 && getCombinedPhotosForItem(t).length === 0)
+              return;
+            pushBlockWithPhotos(
+              lines.join("<br/>"),
+              getVividTodoStyle(t),
+              "",
               t
-            )}">
-                            ${lines.join("<br/>")}
-                          </div>
-                        `);
+            );
           });
 
           rec.completedTodos.forEach((t) => {
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
-                            ✅<span class="font-bold">${esc(
-                              t.title || "ToDo完了"
-                            )}</span>
-                          </div>
-                        `);
+            pushBlockWithPhotos(
+              `✅<span class="font-bold">${esc(t.title || "ToDo完了")}</span>`,
+              "background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;",
+              "",
+              t
+            );
           });
         }
 
@@ -6234,16 +6254,15 @@
               if (m && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(m)}`);
             });
-            if (lines.length === 0) return;
+            if (lines.length === 0 && getCombinedPhotosForItem(h).length === 0)
+              return;
             const c = getColorObj(h.color || "rose");
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}"
-                               style="background:${c.bg}; border-color:${
-              c.border
-            }; color:${c.text};">
-                            ${lines.join("<br/>")}
-                          </div>
-                        `);
+            pushBlockWithPhotos(
+              lines.join("<br/>"),
+              `background:${c.bg}; border-color:${c.border}; color:${c.text};`,
+              "",
+              h
+            );
           });
         }
 
@@ -6286,18 +6305,17 @@
               if (memo && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(memo)}`);
             });
-            if (lines.length === 0) return;
+            if (lines.length === 0 && getCombinedPhotosForItem(m).length === 0)
+              return;
             const c = getColorObj(
               m.color || (m.type === "income" ? "mint" : "butter")
             );
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}"
-                               style="background:${c.bg}; border-color:${
-              c.border
-            }; color:${c.text};">
-                            ${lines.join("<br/>")}
-                          </div>
-                        `);
+            pushBlockWithPhotos(
+              lines.join("<br/>"),
+              `background:${c.bg}; border-color:${c.border}; color:${c.text};`,
+              "",
+              m
+            );
           });
         }
 
@@ -6364,16 +6382,15 @@
               if (memo && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${esc(memo)}`);
             });
-            if (lines.length === 0) return;
+            if (lines.length === 0 && getCombinedPhotosForItem(a).length === 0)
+              return;
             const c = getColorObj(a.color || meta.defaultColor);
-            blocks.push(`
-                          <div class="${padCls} mb-0.5 rounded-sm border break-words whitespace-normal ${textCls}"
-                               style="background:${c.bg}; border-color:${
-              c.border
-            }; color:${c.text};">
-                            ${lines.join("<br/>")}
-                          </div>
-                        `);
+            pushBlockWithPhotos(
+              lines.join("<br/>"),
+              `background:${c.bg}; border-color:${c.border}; color:${c.text};`,
+              "",
+              a
+            );
           });
         }
 
@@ -6383,29 +6400,10 @@
           rec.dailyDoneCount > 0
         ) {
           blocks.push(`
-                        <div class="${padCls} mb-0.5 rounded-sm bg-white/80 border border-cream-200 text-pastel-mintText font-bold ${textCls}">
-                          ✓${rec.dailyDoneCount}/${state.data.dailyTasks.length}
-                        </div>
-                      `);
-        }
-
-        const dayPhotos = getDayPhotosList(dateStr);
-        if (dayPhotos.length > 0) {
-          const thumbSize = compact ? "w-6 h-6" : "w-8 h-8";
-          blocks.push(`
-              <div class="flex flex-wrap gap-0.5 mt-0.5">
-                ${dayPhotos
-                  .slice(0, 4)
-                  .map(
-                    (ph) => `
-                  <img src="${ph.src}" alt="${esc(
-                      ph.name
-                    )}" class="${thumbSize} rounded object-cover border border-white/80 shrink-0" />
-                `
-                  )
-                  .join("")}
-              </div>
-            `);
+            <div class="${padCls} mb-1 rounded-sm bg-white/80 border border-cream-200 text-pastel-mintText font-bold ${textCls}">
+              ✓${rec.dailyDoneCount}/${state.data.dailyTasks.length}
+            </div>
+          `);
         }
 
         return blocks.join("");
@@ -6720,7 +6718,13 @@
         infiniteCal.maxIndex = maxIdx;
         infiniteCal.forceJump = false;
 
+        const searchPayload = collectCalendarSearchHits();
+        const cs = ensureCalendarSearchState();
+
         let html = `<div id="infinite-cal-wrap" class="w-full pb-20">`;
+        html += `<div class="p-2 bg-cream-100 border-b border-cream-200">${buildCalendarSearchBarHtml(
+          searchPayload
+        )}</div>`;
         for (let idx = minIdx; idx <= maxIdx; idx++) {
           const { year, month } = monthIndexToYM(idx);
           html += buildFn(year, month);
@@ -6728,6 +6732,30 @@
         html += `</div>`;
 
         container.innerHTML = html;
+
+        container.querySelectorAll("[data-open-day]").forEach((cell) => {
+          const dStr = cell.dataset.openDay;
+          if (!dStr) return;
+          cell.setAttribute("data-cal-date", dStr);
+          if (searchPayload.matchedDates.has(dStr)) {
+            const isPicked = cs.activeDate === dStr;
+            cell.classList.add("ring-2", "ring-inset");
+            cell.style.boxShadow = isPicked
+              ? "inset 0 0 0 2px #D96B7B"
+              : "inset 0 0 0 2px #D6A63A";
+            const headRow = cell.querySelector(".border-b");
+            if (headRow && !headRow.querySelector("[data-calsrch-mark]")) {
+              const mark = document.createElement("span");
+              mark.setAttribute("data-calsrch-mark", "true");
+              mark.className =
+                "text-[7.5px] font-bold px-1 rounded-sm bg-[#D6A63A] text-white shrink-0";
+              mark.textContent = "🔍";
+              headRow.appendChild(mark);
+            }
+          }
+        });
+
+        attachCalendarSearchListeners(container);
         attachCalendarCellListeners(container);
 
         if (preserveRange) {
@@ -6769,7 +6797,7 @@
               }
               const beforeHeight = container.scrollHeight;
               const beforeTop = container.scrollTop;
-              wrapper.insertBefore(frag, wrapper.firstChild);
+              wrapper.insertBefore(frag, wrapper.children[1] || null);
               const diff = container.scrollHeight - beforeHeight;
               container.scrollTop = beforeTop + diff;
               infiniteCal.minIndex = newMin;
@@ -6819,7 +6847,12 @@
       // =========================================================================
       function render4DayCalendar(container) {
         const todayStr = getTodayStr();
-        let html = `<div class="grid grid-cols-4 gap-0 min-h-full pb-20 border-l border-cream-300/80">`;
+        const searchPayload = collectCalendarSearchHits();
+        const cs = ensureCalendarSearchState();
+
+        let html = `<div class="p-2 pb-20 space-y-2">`;
+        html += buildCalendarSearchBarHtml(searchPayload);
+        html += `<div class="grid grid-cols-4 gap-0 min-h-full border-l border-t border-cream-300/80">`;
 
         for (let i = 0; i < 4; i++) {
           const dStr = addDays(state.focusDate, i);
@@ -6829,6 +6862,8 @@
           const isPast = dStr < todayStr;
           const isToday = dStr === todayStr;
           const isFourth = i === 3;
+          const isHit = searchPayload.matchedDates.has(dStr);
+          const isPickedHit = cs.activeDate === dStr;
 
           let bgClass = "bg-cream-50 border-cream-300/80";
           if (isFourth && isPast)
@@ -6847,16 +6882,16 @@
           cds.forEach((cd) => {
             const vc = getVividColorObj(cd.color?.id || "rose");
             details += `
-                          <div data-edit-type="${
-                            cd.kind || "schedule"
-                          }" data-edit-id="${cd.id}"
-                               class="p-1 mb-1 rounded-sm text-[9px] font-bold border-l-2 cursor-pointer break-words"
-                               style="background:${vc.bg}; border-color:${
+              <div data-edit-type="${cd.kind || "schedule"}" data-edit-id="${
+              cd.id
+            }"
+                   class="p-1.5 mb-1.5 rounded-md text-[9.5px] font-bold border-l-2 cursor-pointer break-words"
+                   style="background:${vc.bg}; border-color:${
               vc.border
             }; color:${vc.text};">
-                            ⏳ ${esc(cd.text)}
-                          </div>
-                        `;
+                ⏳ ${esc(cd.text)}
+              </div>
+            `;
           });
 
           rec.schedules.forEach((s) => {
@@ -6867,132 +6902,117 @@
                 : s.startTime
               : "";
             details += `
-                          <div data-edit-type="schedule" data-edit-id="${s.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer active:scale-95 transition cal-card-7lines-sm cell-scroll"
-                               style="background:${c.bg}; border-color:${
+              <div data-edit-type="schedule" data-edit-id="${s.id}"
+                   style="max-height:300px; background:${c.bg}; border-color:${
               c.border
-            }; color:${c.text};">
-                            ${
-                              timeText
-                                ? `<div class="text-[8.5px] font-bold opacity-90">${esc(
-                                    timeText
-                                  )}</div>`
-                                : ""
-                            }
-                            <div class="text-[10px] font-bold leading-snug break-words whitespace-normal">${esc(
-                              s.title || "（無題の予定）"
-                            )}</div>
-                            ${
-                              s.location
-                                ? `<div class="text-[8.5px] mt-0.5 opacity-95 break-words">📍${esc(
-                                    s.location
-                                  )}</div>`
-                                : ""
-                            }
-                            ${(s.memos || [])
-                              .filter(Boolean)
-                              .map(
-                                (m) =>
-                                  `<div class="text-[8.5px] bg-black/20 rounded px-1 py-0.5 mt-0.5 break-words whitespace-normal">📝${esc(
-                                    m
-                                  )}</div>`
-                              )
-                              .join("")}
-
-                              ${renderCardPhotosHtml(s, "w-10 h-10")}
-
-
-                          </div>
-                        `;
+            }; color:${c.text};"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
+                ${
+                  timeText
+                    ? `<div class="text-[9px] font-bold opacity-90">${esc(
+                        timeText
+                      )}</div>`
+                    : ""
+                }
+                <div class="text-[10.5px] font-bold leading-relaxed break-words whitespace-normal">${esc(
+                  s.title || "（無題の予定）"
+                )}</div>
+                ${
+                  s.location
+                    ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${esc(
+                        s.location
+                      )}</div>`
+                    : ""
+                }
+                ${(s.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (m) =>
+                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${esc(
+                        m
+                      )}</div>`
+                  )
+                  .join("")}
+                ${renderCardPhotosHtml(s, "w-8 h-8")}
+              </div>
+            `;
           });
 
           rec.todos.forEach((t) => {
             const st = getTodoStatusMeta(t.status);
             details += `
-                          <div data-edit-type="todo" data-edit-id="${t.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer transition cal-card-7lines-sm cell-scroll" style="${getVividTodoStyle(
-                                 t
-                               )}">
-                            <div class="flex items-center justify-between gap-1 mb-0.5">
-                              <button type="button" data-todo-cycle="${
-                                t.id
-                              }" class="px-1.5 py-0.5 rounded border text-[8.5px] font-bold ${
+              <div data-edit-type="todo" data-edit-id="${t.id}"
+                   style="max-height:300px; ${getVividTodoStyle(t)}"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer transition cell-scroll">
+                <div class="flex items-center justify-between gap-1 mb-0.5">
+                  <button type="button" data-todo-cycle="${
+                    t.id
+                  }" class="px-1.5 py-0.5 rounded border text-[9px] font-bold ${
               st.btnClass
             }">${st.icon}${st.shortLabel}</button>
-                              ${
-                                t.time
-                                  ? `<span class="text-[8px] text-white/90 font-bold">${esc(
-                                      t.time
-                                    )}</span>`
-                                  : ""
-                              }
-                            </div>
-                            <div class="text-[9.5px] font-bold leading-snug break-words ${
-                              Number(t.status) === 2
-                                ? "line-through opacity-80"
-                                : "text-white"
-                            }">${esc(t.title || "ToDo")}</div>
-                            ${
-                              t.category
-                                ? `<div class="text-[8px] text-white/85">🏷${esc(
-                                    t.category
-                                  )}</div>`
-                                : ""
-                            }
-                            ${
-                              t.location
-                                ? `<div class="text-[8.5px] text-white/90 break-words">📍${esc(
-                                    t.location
-                                  )}</div>`
-                                : ""
-                            }
-                            ${(t.contents || [])
-                              .filter((c) => c.text)
-                              .map((c) => {
-                                const cst = getTodoStatusMeta(c.status);
-                                return `<div class="text-[8.5px] mt-0.5 text-white/95 break-words ${
-                                  Number(c.status) === 2
-                                    ? "line-through opacity-75"
-                                    : ""
-                                }">${cst.icon}${esc(c.text)}</div>`;
-                              })
-                              .join("")}
-                            ${(t.memos || [])
-                              .filter(Boolean)
-                              .map(
-                                (m) =>
-                                  `<div class="text-[8.5px] bg-black/20 rounded px-1 py-0.5 mt-0.5 text-white break-words">📝${esc(
-                                    m
-                                  )}</div>`
-                              )
-                              .join("")}
-                              ${renderCardPhotosHtml(t, "w-10 h-10")}
-
-
-                          </div>
-                        `;
+                  ${
+                    t.time
+                      ? `<span class="text-[8.5px] text-white/90 font-bold">${esc(
+                          t.time
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+                <div class="text-[10px] font-bold leading-relaxed break-words ${
+                  Number(t.status) === 2
+                    ? "line-through opacity-80"
+                    : "text-white"
+                }">${esc(t.title || "ToDo")}</div>
+                ${
+                  t.category
+                    ? `<div class="text-[8.5px] text-white/85">🏷${esc(
+                        t.category
+                      )}</div>`
+                    : ""
+                }
+                ${
+                  t.location
+                    ? `<div class="text-[9px] text-white/90 break-words">📍${esc(
+                        t.location
+                      )}</div>`
+                    : ""
+                }
+                ${(t.contents || [])
+                  .filter((c) => c.text)
+                  .map((c) => {
+                    const cst = getTodoStatusMeta(c.status);
+                    return `<div class="text-[9px] mt-0.5 leading-snug text-white/95 break-words ${
+                      Number(c.status) === 2 ? "line-through opacity-75" : ""
+                    }">${cst.icon}${esc(c.text)}</div>`;
+                  })
+                  .join("")}
+                ${(t.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (m) =>
+                      `<div class="text-[9px] bg-black/20 rounded px-1.5 py-0.5 mt-1 text-white break-words">📝${esc(
+                        m
+                      )}</div>`
+                  )
+                  .join("")}
+                ${renderCardPhotosHtml(t, "w-8 h-8")}
+              </div>
+            `;
           });
 
           rec.completedTodos.forEach((t) => {
             details += `
-                          <!-- 変更後 -->
-                          <div data-edit-type="todo" data-edit-id="${t.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer cal-card-7lines-sm cell-scroll" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
-                            <div class="text-[8.5px] font-bold">✅ ToDo完了記録 ${esc(
-                              t.completedTime || ""
-                            )}</div>
-                            <div class="text-[9.5px] font-bold break-words">${esc(
-                              t.title || "ToDo"
-                            )}</div>
-                            ${
-                              t.date
-                                ? `<div class="text-[8px] opacity-85">元予定:${formatDisplayDate(
-                                    t.date
-                                  )}</div>`
-                                : ""
-                            }
-                          </div>
-                        `;
+              <div data-edit-type="todo" data-edit-id="${t.id}"
+                   style="max-height:240px; background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer cell-scroll">
+                <div class="text-[9px] font-bold">✅ ToDo完了記録 ${esc(
+                  t.completedTime || ""
+                )}</div>
+                <div class="text-[10px] font-bold break-words">${esc(
+                  t.title || "ToDo"
+                )}</div>
+              </div>
+            `;
           });
 
           rec.health.forEach((h) => {
@@ -7001,74 +7021,74 @@
             const hMeds = getHealthHeadacheMeds(h);
             const oMeds = getHealthOtherMeds(h);
             details += `
-                          <div data-edit-type="health" data-edit-id="${h.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer active:scale-95 transition cal-card-7lines-sm cell-scroll"
-                               style="background:${c.bg}; border-color:${
+              <div data-edit-type="health" data-edit-id="${h.id}"
+                   style="max-height:300px; background:${c.bg}; border-color:${
               c.border
-            }; color:${c.text};">
-                            <div class="flex items-center gap-1 flex-wrap text-[10px] font-bold">
-                              ${
-                                mood
-                                  ? `<span>${mood.emoji} ${mood.label}</span>`
-                                  : "<span>🩺 体調</span>"
-                              }
-                              ${
-                                h.time
-                                  ? `<span class="text-[8.5px] opacity-80">${esc(
-                                      h.time
-                                    )}</span>`
-                                  : ""
-                              }
-                            </div>
-                            ${
-                              h.title
-                                ? `<div class="text-[9.5px] font-semibold leading-snug break-words whitespace-normal mt-0.5">${esc(
-                                    h.title
-                                  )}</div>`
-                                : ""
-                            }
-                            ${
-                              h.location
-                                ? `<div class="text-[8.5px] break-words">📍${esc(
-                                    h.location
-                                  )}</div>`
-                                : ""
-                            }
-                            ${
-                              h.headache
-                                ? `<div class="text-[8.5px] mt-0.5 font-semibold text-[#A34857] break-words">⚡頭痛 ${esc(
-                                    h.headacheTime
-                                  )} ${esc(h.headacheMemo)}</div>`
-                                : ""
-                            }
-                            ${hMeds
-                              .map(
-                                (med, idx) =>
-                                  `<div class="text-[8.5px] mt-0.5 font-semibold text-[#5E4A85] break-words">💊薬${
-                                    hMeds.length > 1 ? idx + 1 : ""
-                                  } ${esc(med.time)} ${esc(med.memo)}</div>`
-                              )
-                              .join("")}
-                            ${oMeds
-                              .map(
-                                (om) =>
-                                  `<div class="text-[8.5px] mt-0.5 font-semibold text-[#3B6685] break-words">🧴${esc(
-                                    om.name || "他の薬"
-                                  )} ${esc(om.time)} ${esc(om.memo)}</div>`
-                              )
-                              .join("")}
-                            ${(h.memos || [])
-                              .filter(Boolean)
-                              .map(
-                                (m) =>
-                                  `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words whitespace-normal">📝${esc(
-                                    m
-                                  )}</div>`
-                              )
-                              .join("")}
-                              ${renderCardPhotosHtml(h, "w-10 h-10")}
-                          </div>
-                        `;
+            }; color:${c.text};"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
+                <div class="flex items-center gap-1 flex-wrap text-[10px] font-bold">
+                  ${
+                    mood
+                      ? `<span>${mood.emoji} ${mood.label}</span>`
+                      : "<span>🩺 体調</span>"
+                  }
+                  ${
+                    h.time
+                      ? `<span class="text-[8.5px] opacity-80">${esc(
+                          h.time
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+                ${
+                  h.title
+                    ? `<div class="text-[10px] font-semibold leading-relaxed break-words whitespace-normal mt-0.5">${esc(
+                        h.title
+                      )}</div>`
+                    : ""
+                }
+                ${
+                  h.location
+                    ? `<div class="text-[9px] break-words">📍${esc(
+                        h.location
+                      )}</div>`
+                    : ""
+                }
+                ${
+                  h.headache
+                    ? `<div class="text-[9px] mt-0.5 font-semibold text-[#A34857] break-words">⚡頭痛 ${esc(
+                        h.headacheTime
+                      )} ${esc(h.headacheMemo)}</div>`
+                    : ""
+                }
+                ${hMeds
+                  .map(
+                    (med, idx) =>
+                      `<div class="text-[9px] mt-0.5 font-semibold text-[#5E4A85] break-words">💊薬${
+                        hMeds.length > 1 ? idx + 1 : ""
+                      } ${esc(med.time)} ${esc(med.memo)}</div>`
+                  )
+                  .join("")}
+                ${oMeds
+                  .map(
+                    (om) =>
+                      `<div class="text-[9px] mt-0.5 font-semibold text-[#3B6685] break-words">🧴${esc(
+                        om.name || "他の薬"
+                      )} ${esc(om.time)} ${esc(om.memo)}</div>`
+                  )
+                  .join("")}
+                ${(h.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (m) =>
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words whitespace-normal">📝${esc(
+                        m
+                      )}</div>`
+                  )
+                  .join("")}
+                ${renderCardPhotosHtml(h, "w-8 h-8")}
+              </div>
+            `;
           });
 
           rec.money.forEach((m) => {
@@ -7078,62 +7098,58 @@
             const sign = m.type === "income" ? "+" : "-";
             const mb = renderFavStarBadges(m.favorite, m.rating, true);
             details += `
-                          <div data-edit-type="money" data-edit-id="${m.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer active:scale-95 transition cal-card-7lines-sm cell-scroll"
-                               style="background:${c.bg}; border-color:${
+              <div data-edit-type="money" data-edit-id="${m.id}"
+                   style="max-height:300px; background:${c.bg}; border-color:${
               c.border
-            }; color:${c.text};">
-                            <div class="text-[10px] font-bold break-words">${sign}${formatYen(
+            }; color:${c.text};"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
+                <div class="text-[10.5px] font-bold break-words">${sign}${formatYen(
               m.total
             )} ${mb ? `<span class="text-[8.5px]">${mb}</span>` : ""}</div>
-                            <div class="text-[8.5px] font-semibold break-words">${esc(
-                              m.category
-                            )} ${
-              m.paymentMethod ? `/ ${esc(m.paymentMethod)}` : ""
-            }</div>
-                            ${
-                              m.time
-                                ? `<div class="text-[8px] opacity-80">${esc(
-                                    m.time
-                                  )}</div>`
-                                : ""
-                            }
-                            ${
-                              m.location
-                                ? `<div class="text-[8.5px] break-words">${formatLocationWithCount(
-                                    state.data.moneyLogs,
-                                    m,
-                                    true
-                                  )}</div>`
-                                : ""
-                            }
-                            ${(m.items || [])
-                              .filter((it) => it.name || it.amount)
-                              .map((it) => {
-                                const ib = renderFavStarBadges(
-                                  it.favorite,
-                                  it.rating,
-                                  true
-                                );
-                                return `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">・${esc(
-                                  it.name || "明細"
-                                )} ${formatYen(it.amount)}${
-                                  ib ? " " + ib : ""
-                                }</div>`;
-                              })
-                              .join("")}
-                            ${(m.memos || [])
-                              .filter(Boolean)
-                              .map(
-                                (memo) =>
-                                  `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">📝${esc(
-                                    memo
-                                  )}</div>`
-                              )
-                              .join("")}
-                              ${renderCardPhotosHtml(m, "w-10 h-10")}
-                          </div>
-                        `;
+                <div class="text-[9px] font-semibold break-words">${esc(
+                  m.category
+                )} ${m.paymentMethod ? `/ ${esc(m.paymentMethod)}` : ""}</div>
+                ${
+                  m.time
+                    ? `<div class="text-[8.5px] opacity-80">${esc(
+                        m.time
+                      )}</div>`
+                    : ""
+                }
+                ${
+                  m.location
+                    ? `<div class="text-[9px] break-words">${formatLocationWithCount(
+                        state.data.moneyLogs,
+                        m,
+                        true
+                      )}</div>`
+                    : ""
+                }
+                ${(m.items || [])
+                  .filter((it) => it.name || it.amount)
+                  .map((it) => {
+                    const ib = renderFavStarBadges(
+                      it.favorite,
+                      it.rating,
+                      true
+                    );
+                    return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">・${esc(
+                      it.name || "明細"
+                    )} ${formatYen(it.amount)}${ib ? " " + ib : ""}</div>`;
+                  })
+                  .join("")}
+                ${(m.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (memo) =>
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${esc(
+                        memo
+                      )}</div>`
+                  )
+                  .join("")}
+                ${renderCardPhotosHtml(m, "w-8 h-8")}
+              </div>
+            `;
           });
 
           rec.activity.forEach((a) => {
@@ -7141,189 +7157,186 @@
             const c = getColorObj(a.color || meta.defaultColor);
             const ab = renderFavStarBadges(a.favorite, a.rating, true);
             details += `
-                          <div data-edit-type="activity" data-edit-id="${a.id}"
-                               class="p-1.5 rounded-md border mb-1 cursor-pointer active:scale-95 transition cal-card-7lines-sm cell-scroll"
-                               style="background:${c.bg}; border-color:${
+              <div data-edit-type="activity" data-edit-id="${a.id}"
+                   style="max-height:300px; background:${c.bg}; border-color:${
               c.border
-            }; color:${c.text};">
-                            <div class="text-[9.5px] font-bold break-words">${
-                              meta.icon
-                            } ${esc(a.title || meta.label)} ${
+            }; color:${c.text};"
+                   class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
+                <div class="text-[10px] font-bold break-words">${
+                  meta.icon
+                } ${esc(a.title || meta.label)} ${
               ab ? `<span class="text-[8.5px]">${ab}</span>` : ""
             }</div>
-                            <div class="text-[9px] font-semibold">${
-                              Number(a.durationMinutes) > 0
-                                ? formatMinutes(a.durationMinutes)
-                                : ""
-                            } ${a.time ? `(${esc(a.time)})` : ""}</div>
-                            ${
-                              a.location
-                                ? `<div class="text-[8.5px] break-words">${formatLocationWithCount(
-                                    state.data.activityLogs,
-                                    a,
-                                    true
-                                  )}</div>`
-                                : ""
-                            }
-                            ${
-                              a.type === "meal" && Array.isArray(a.mealItems)
-                                ? a.mealItems
-                                    .filter((mi) => mi && mi.text)
-                                    .map((mi) => {
-                                      const mib = renderFavStarBadges(
-                                        mi.favorite,
-                                        mi.rating,
-                                        true
-                                      );
-                                      return `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">・${
-                                        mi.slot ? `[${esc(mi.slot)}]` : ""
-                                      }${esc(mi.text)}${
-                                        mib ? " " + mib : ""
-                                      }</div>`;
-                                    })
-                                    .join("")
-                                : ""
-                            }
-
-                            ${
-                              Array.isArray(a.activityItems) &&
-                              a.activityItems.length > 0
-                                ? a.activityItems
-                                    .filter(
-                                      (ai) =>
-                                        ai &&
-                                        (ai.text ||
-                                          (ai.locations &&
-                                            ai.locations.length > 0))
-                                    )
-                                    .map((ai) => {
-                                      const am = getActivityMeta(
-                                        ai.type || a.type
-                                      );
-                                      const locs = Array.isArray(ai.locations)
-                                        ? ai.locations
-                                            .map((x) => String(x || "").trim())
-                                            .filter(Boolean)
-                                        : [];
-                                      const locText =
-                                        locs.length > 0
-                                          ? ` 📍${esc(locs.join("・"))}`
-                                          : "";
-                                      return `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">${
-                                        am.icon
-                                      } ${esc(
-                                        ai.text || am.label
-                                      )}${locText}</div>`;
-                                    })
-                                    .join("")
-                                : ""
-                            }
-
-
-
-
-                            ${(a.memos || [])
-                              .filter(Boolean)
-                              .map(
-                                (memo) =>
-                                  `<div class="text-[8.5px] bg-white/55 rounded px-1 py-0.5 mt-0.5 break-words">📝${esc(
-                                    memo
-                                  )}</div>`
-                              )
-                              .join("")}
-                              ${renderCardPhotosHtml(a, "w-10 h-10")}
-                            ${
-                              a.type === "study"
-                                ? `<button type="button" data-study-review="${a.id}" class="mt-1 w-full py-0.5 rounded bg-white/80 text-[8.5px] font-bold text-pastel-skyText border border-blue-200">🔁 復習プラン</button>`
-                                : ""
-                            }
-                          </div>
-                        `;
+                <div class="text-[9px] font-semibold">${
+                  Number(a.durationMinutes) > 0
+                    ? formatMinutes(a.durationMinutes)
+                    : ""
+                } ${a.time ? `(${esc(a.time)})` : ""}</div>
+                ${
+                  a.location
+                    ? `<div class="text-[9px] break-words">${formatLocationWithCount(
+                        state.data.activityLogs,
+                        a,
+                        true
+                      )}</div>`
+                    : ""
+                }
+                ${
+                  a.type === "meal" && Array.isArray(a.mealItems)
+                    ? a.mealItems
+                        .filter((mi) => mi && mi.text)
+                        .map((mi) => {
+                          const mib = renderFavStarBadges(
+                            mi.favorite,
+                            mi.rating,
+                            true
+                          );
+                          return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">・${
+                            mi.slot ? `[${esc(mi.slot)}]` : ""
+                          }${esc(mi.text)}${mib ? " " + mib : ""}</div>`;
+                        })
+                        .join("")
+                    : ""
+                }
+                ${
+                  Array.isArray(a.activityItems) && a.activityItems.length > 0
+                    ? a.activityItems
+                        .filter(
+                          (ai) =>
+                            ai &&
+                            (ai.text ||
+                              (ai.locations && ai.locations.length > 0))
+                        )
+                        .map((ai) => {
+                          const am = getActivityMeta(ai.type || a.type);
+                          const locs = Array.isArray(ai.locations)
+                            ? ai.locations
+                                .map((x) => String(x || "").trim())
+                                .filter(Boolean)
+                            : [];
+                          const locText =
+                            locs.length > 0 ? ` 📍${esc(locs.join("・"))}` : "";
+                          return `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-0.5 break-words">${
+                            am.icon
+                          } ${esc(ai.text || am.label)}${locText}</div>`;
+                        })
+                        .join("")
+                    : ""
+                }
+                ${(a.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (memo) =>
+                      `<div class="text-[9px] bg-white/55 rounded px-1.5 py-0.5 mt-1 break-words">📝${esc(
+                        memo
+                      )}</div>`
+                  )
+                  .join("")}
+                ${renderCardPhotosHtml(a, "w-8 h-8")}
+                ${
+                  a.type === "study"
+                    ? `<button type="button" data-study-review="${a.id}" class="mt-1.5 w-full py-0.5 rounded bg-white/80 text-[9px] font-bold text-pastel-skyText border border-blue-200">🔁 復習プラン</button>`
+                    : ""
+                }
+              </div>
+            `;
           });
 
           if (state.data.dailyTasks.length > 0) {
             details += `
-                          <div class="p-1.5 rounded-md bg-white/75 border border-cream-200 mb-1 cal-card-7lines-sm cell-scroll">
-                            <div class="text-[8.5px] font-bold text-cream-600 mb-1">✓ 毎日 (${
-                              rec.dailyDoneCount
-                            }/${state.data.dailyTasks.length})</div>
-                            ${state.data.dailyTasks
-                              .map((task) => {
-                                const log = rec.dailyMap[task.id] || {};
-                                return `
-                                <div class="flex items-start gap-1 text-[8.5px] mb-1">
-                                  <input type="checkbox" data-daily-toggle="${dStr}" data-task-id="${
-                                  task.id
-                                }" ${
-                                  log.done ? "checked" : ""
-                                } class="mt-0.5 accent-[#8BA88E] shrink-0" />
-                                  <div data-daily-detail="${dStr}" data-task-id="${
-                                  task.id
-                                }" class="flex-1 min-w-0 cursor-pointer break-words ${
-                                  log.done
-                                    ? "line-through opacity-60"
-                                    : "text-cream-800"
-                                }">
-                                    ${esc(task.name)}
-                                    ${
-                                      log.time
-                                        ? `<span class="text-[8px] text-cream-500 ml-0.5">${esc(
-                                            log.time
-                                          )}</span>`
-                                        : ""
-                                    }
-                                    ${
-                                      log.memo
-                                        ? `<div class="text-[8px] text-cream-500">📝${esc(
-                                            log.memo
-                                          )}</div>`
-                                        : ""
-                                    }
-                                  </div>
-                                </div>
-                              `;
-                              })
-                              .join("")}
-                          </div>
-                        `;
+              <div style="max-height:280px;" class="p-2 rounded-lg bg-white/75 border border-cream-200 mb-1.5 cell-scroll">
+                <div class="text-[9px] font-bold text-cream-600 mb-1">✓ 毎日 (${
+                  rec.dailyDoneCount
+                }/${state.data.dailyTasks.length})</div>
+                ${state.data.dailyTasks
+                  .map((task) => {
+                    const log = rec.dailyMap[task.id] || {};
+                    return `
+                    <div class="flex items-start gap-1 text-[9px] mb-1.5">
+                      <input type="checkbox" data-daily-toggle="${dStr}" data-task-id="${
+                      task.id
+                    }" ${
+                      log.done ? "checked" : ""
+                    } class="mt-0.5 accent-[#8BA88E] shrink-0" />
+                      <div data-daily-detail="${dStr}" data-task-id="${
+                      task.id
+                    }" class="flex-1 min-w-0 cursor-pointer break-words leading-snug ${
+                      log.done ? "line-through opacity-60" : "text-cream-800"
+                    }">
+                        ${esc(task.name)}
+                        ${
+                          log.time
+                            ? `<span class="text-[8px] text-cream-500 ml-0.5">${esc(
+                                log.time
+                              )}</span>`
+                            : ""
+                        }
+                        ${
+                          log.memo
+                            ? `<div class="text-[8.5px] text-cream-500">📝${esc(
+                                log.memo
+                              )}</div>`
+                            : ""
+                        }
+                      </div>
+                    </div>
+                  `;
+                  })
+                  .join("")}
+              </div>
+            `;
           }
 
           html += `
-                        <div ${
-                          isToday ? 'data-is-today="true"' : ""
-                        } class="border-r border-b p-1 flex flex-col ${bgClass} ${
+            <div data-cal-date="${dStr}" ${
+            isToday ? 'data-is-today="true"' : ""
+          } class="border-r border-b p-1.5 flex flex-col ${bgClass} ${
             isToday ? "ring-2 ring-inset ring-[#C99464]" : ""
+          } ${
+            isPickedHit
+              ? "ring-2 ring-inset ring-[#D96B7B]"
+              : isHit
+              ? "ring-2 ring-inset ring-[#D6A63A]"
+              : ""
           }">
-                          <div data-open-day="${dStr}" class="pb-1 mb-1 border-b border-cream-300/70 text-center cursor-pointer shrink-0">
-                            <div class="text-[10px] font-bold ${dayColor}">${
+              <div data-open-day="${dStr}" class="pb-1 mb-1.5 border-b border-cream-300/70 text-center cursor-pointer shrink-0">
+                <div class="text-[10.5px] font-bold ${dayColor}">${
             dt.getMonth() + 1
           }/${dt.getDate()}(${WEEKDAYS[dow]})</div>
-                            ${
-                              isToday
-                                ? `<span class="inline-block text-[8px] px-1.5 py-0.2 bg-[#C99464] text-white rounded-full font-bold">今日</span>`
-                                : ""
-                            }
-                            ${
-                              hol
-                                ? `<div class="text-[8px] text-pastel-roseText font-bold truncate">${esc(
-                                    hol
-                                  )}</div>`
-                                : ""
-                            }
-                          </div>
-                          <div class="flex-1">
-                            ${
-                              details ||
-                              `<div class="text-[9px] text-cream-400 text-center py-4">記録なし</div>`
-                            }
-                            <button type="button" data-quick-add="${dStr}" class="w-full mt-1 py-1 rounded-lg bg-white/70 border border-dashed border-cream-300 text-cream-600 text-[10px] font-bold active:scale-95 transition">＋追加</button>
-                          </div>
-                        </div>
-                      `;
+                <div class="flex items-center justify-center gap-1 flex-wrap mt-0.5">
+                  ${
+                    isToday
+                      ? `<span class="inline-block text-[8px] px-1.5 py-0.2 bg-[#C99464] text-white rounded-full font-bold">今日</span>`
+                      : ""
+                  }
+                  ${
+                    isHit
+                      ? `<span class="inline-block text-[8px] px-1.5 py-0.2 bg-[#D6A63A] text-white rounded-full font-bold">🔍ヒット</span>`
+                      : ""
+                  }
+                </div>
+                ${
+                  hol
+                    ? `<div class="text-[8.5px] text-pastel-roseText font-bold truncate">${esc(
+                        hol
+                      )}</div>`
+                    : ""
+                }
+              </div>
+              <div class="flex-1">
+                ${
+                  details ||
+                  `<div class="text-[9.5px] text-cream-400 text-center py-4">記録なし</div>`
+                }
+                <button type="button" data-quick-add="${dStr}" class="w-full mt-1.5 py-1.5 rounded-lg bg-white/75 border border-dashed border-cream-300 text-cream-600 text-[10px] font-bold active:scale-95 transition">＋追加</button>
+              </div>
+            </div>
+          `;
         }
 
-        html += `</div>`;
+        html += `</div></div>`;
         container.innerHTML = html;
+        attachCalendarSearchListeners(container);
         attachCalendarCellListeners(container);
         attachDailyListeners(container);
       }
@@ -7337,6 +7350,507 @@
         )}</div>`;
       }
 
+      function ensureCalendarSearchState() {
+        if (!state.calSearch || typeof state.calSearch !== "object") {
+          state.calSearch = {
+            open: false,
+            query: "",
+            range: "all", // "week" | "month" | "year" | "free" | "all"
+            anchorDate: state.focusDate || getTodayStr(),
+            startDate: addDays(getTodayStr(), -30),
+            endDate: addDays(getTodayStr(), 30),
+            activeDate: "",
+          };
+        }
+        if (!state.calSearch.anchorDate) {
+          state.calSearch.anchorDate = state.focusDate || getTodayStr();
+        }
+        return state.calSearch;
+      }
+
+      function getCalendarSearchRange(cs = ensureCalendarSearchState()) {
+        const startAnchor = cs.anchorDate || state.focusDate || getTodayStr();
+        const dt = parseDateStr(startAnchor);
+        const y = dt.getFullYear();
+        const m = dt.getMonth() + 1;
+
+        if (cs.range === "week") {
+          return {
+            start: startAnchor,
+            end: addDays(startAnchor, 6),
+            label: "1週間",
+          };
+        }
+        if (cs.range === "month") {
+          const endDt = new Date(y, m, 0);
+          return {
+            start: startAnchor,
+            end: formatDateStr(endDt),
+            label: "1ヶ月",
+          };
+        }
+        if (cs.range === "year") {
+          const endDt = new Date(y + 1, m - 1, dt.getDate() - 1);
+          return {
+            start: startAnchor,
+            end: formatDateStr(endDt),
+            label: "1年",
+          };
+        }
+        if (cs.range === "free") {
+          return {
+            start: cs.startDate || "0000-01-01",
+            end: cs.endDate || "9999-12-31",
+            label: "フリー期間",
+          };
+        }
+        return {
+          start: "0000-01-01",
+          end: "9999-12-31",
+          label: "全期間",
+        };
+      }
+
+      function collectCalendarSearchHits() {
+        const cs = ensureCalendarSearchState();
+        const q = String(cs.query || "")
+          .trim()
+          .toLowerCase();
+        const range = getCalendarSearchRange(cs);
+        if (!q) {
+          return { hits: [], matchedDates: new Set(), range };
+        }
+
+        const inRange = (d) => d && d >= range.start && d <= range.end;
+        const matchQ = (text) =>
+          String(text || "")
+            .toLowerCase()
+            .includes(q);
+        const hits = [];
+        const matchedDates = new Set();
+
+        (state.data.schedules || []).forEach((s) => {
+          if (!inRange(s.date)) return;
+          const hay = [
+            s.title,
+            s.location,
+            s.countdownLabel,
+            ...(s.memos || []),
+          ].join(" ");
+          if (matchQ(hay)) {
+            matchedDates.add(s.date);
+            hits.push({
+              date: s.date,
+              time: s.startTime || "",
+              badge: "📌 予定",
+              title: s.title || "（無題の予定）",
+              sub: [
+                s.location ? `📍${s.location}` : "",
+                ...(s.memos || []).filter(Boolean),
+              ]
+                .filter(Boolean)
+                .join(" / "),
+            });
+          }
+        });
+
+        (state.data.todos || []).forEach((t) => {
+          const d = t.date || t.completedDate || "";
+          if (!inRange(d)) return;
+          const hay = [
+            t.title,
+            t.category,
+            t.location,
+            t.countdownLabel,
+            ...(t.contents || []).map((c) => c.text),
+            ...(t.memos || []),
+          ].join(" ");
+          if (matchQ(hay)) {
+            matchedDates.add(d);
+            hits.push({
+              date: d,
+              time: t.time || "",
+              badge: "☑️ ToDo",
+              title: t.title || t.contents?.[0]?.text || "ToDo",
+              sub: [
+                t.location ? `📍${t.location}` : "",
+                ...(t.memos || []).filter(Boolean),
+              ]
+                .filter(Boolean)
+                .join(" / "),
+            });
+          }
+        });
+
+        (state.data.healthLogs || []).forEach((h) => {
+          if (!inRange(h.date)) return;
+          const mood = getMoodObj(h.mood);
+          const hay = [
+            h.title,
+            h.location,
+            h.headache ? "頭痛" : "",
+            h.headacheMemo,
+            mood ? mood.label : "",
+            ...(h.memos || []),
+          ].join(" ");
+          if (matchQ(hay)) {
+            matchedDates.add(h.date);
+            hits.push({
+              date: h.date,
+              time: h.time || "",
+              badge: "🩺 体調",
+              title: `${mood ? mood.emoji + " " : ""}${
+                h.title || (mood ? mood.label : "体調記録")
+              }`,
+              sub: [
+                h.location ? `📍${h.location}` : "",
+                ...(h.memos || []).filter(Boolean),
+              ]
+                .filter(Boolean)
+                .join(" / "),
+            });
+          }
+        });
+
+        (state.data.moneyLogs || []).forEach((m) => {
+          if (!inRange(m.date)) return;
+          const hay = [
+            m.category,
+            m.paymentMethod,
+            m.location,
+            ...(m.items || []).map((i) => `${i.name} ${i.amount}`),
+            ...(m.memos || []),
+          ].join(" ");
+          if (matchQ(hay)) {
+            matchedDates.add(m.date);
+            hits.push({
+              date: m.date,
+              time: m.time || "",
+              badge: "💰 お金",
+              title: `${m.type === "income" ? "+" : "-"}${formatYen(
+                m.total
+              )} (${m.category || ""})`,
+              sub: [
+                m.location ? `📍${m.location}` : "",
+                ...(m.memos || []).filter(Boolean),
+              ]
+                .filter(Boolean)
+                .join(" / "),
+            });
+          }
+        });
+
+        (state.data.activityLogs || []).forEach((a) => {
+          if (!inRange(a.date)) return;
+          const meta = getActivityMeta(a.type);
+          const hay = [
+            meta.label,
+            a.title,
+            a.location,
+            ...(a.activityItems || []).map(
+              (ai) => `${ai.text || ""} ${(ai.locations || []).join(" ")}`
+            ),
+            ...(a.mealItems || []).map(
+              (mi) => `${mi.slot || ""} ${mi.text || ""}`
+            ),
+            ...(a.memos || []),
+          ].join(" ");
+          if (matchQ(hay)) {
+            matchedDates.add(a.date);
+            hits.push({
+              date: a.date,
+              time: a.time || "",
+              badge: `${meta.icon} ${meta.label}`,
+              title: a.title || meta.label,
+              sub: [
+                a.location ? `📍${a.location}` : "",
+                ...(a.memos || []).filter(Boolean),
+              ]
+                .filter(Boolean)
+                .join(" / "),
+            });
+          }
+        });
+
+        hits.sort(
+          (a, b) =>
+            a.date.localeCompare(b.date) ||
+            (a.time || "").localeCompare(b.time || "")
+        );
+        return { hits, matchedDates, range };
+      }
+
+      function jumpToCalendarSearchDate(dateStr) {
+        if (!dateStr) return;
+        const cs = ensureCalendarSearchState();
+        cs.activeDate = dateStr;
+        state.focusDate = dateStr;
+        if (typeof infiniteCal !== "undefined") {
+          infiniteCal.forceJump = true;
+        }
+        renderApp();
+        requestAnimationFrame(() => {
+          const main = document.getElementById("main-content");
+          if (!main) return;
+          const targetEl = main.querySelector(`[data-cal-date="${dateStr}"]`);
+          if (targetEl && typeof targetEl.scrollIntoView === "function") {
+            targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+      }
+
+      function buildCalendarSearchBarHtml(searchPayload) {
+        const cs = ensureCalendarSearchState();
+        const { hits, matchedDates, range } = searchPayload;
+        const patterns = [
+          { id: "week", label: "1週間" },
+          { id: "month", label: "1ヶ月" },
+          { id: "year", label: "1年" },
+          { id: "free", label: "フリー期間" },
+          { id: "all", label: "全期間" },
+        ];
+
+        if (!cs.open && !cs.query) {
+          return `
+            <div class="flex items-center justify-between gap-2 px-1">
+              <button type="button" data-calsrch-toggle="true" class="px-3 py-1.5 rounded-2xl bg-cream-50 border border-cream-300 text-xs font-bold text-cream-800 shadow-2xs active:scale-95 transition">
+                🔍 カレンダー検索を開く
+              </button>
+              <span class="text-[10px] text-cream-500">1日・4日・3ヶ月・1ヶ月で共有</span>
+            </div>
+          `;
+        }
+
+        const showAnchorPicker =
+          cs.range === "week" || cs.range === "month" || cs.range === "year";
+
+        return `
+          <div class="bg-cream-50 rounded-3xl p-3 border-2 border-[#C99464]/70 shadow-sm space-y-2">
+            <div class="flex items-center gap-1.5">
+              <input data-calsrch-input="true" type="text" value="${esc(
+                cs.query
+              )}" placeholder="キーワード検索（予定・ToDo・場所・メモなど）" class="flex-1 min-w-0 px-3 py-1.5 rounded-2xl bg-white border border-cream-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#C99464]" />
+              ${
+                cs.query
+                  ? `<button type="button" data-calsrch-clear="true" class="px-2.5 py-1.5 rounded-2xl bg-cream-200 text-cream-800 text-[11px] font-bold shrink-0">クリア</button>`
+                  : ""
+              }
+              <button type="button" data-calsrch-toggle="true" class="px-2.5 py-1.5 rounded-2xl bg-white border border-cream-200 text-cream-600 text-[11px] font-bold shrink-0">閉じる</button>
+            </div>
+
+            <div class="grid grid-cols-5 gap-1 bg-cream-100 p-1 rounded-2xl border border-cream-200">
+              ${patterns
+                .map(
+                  (p) => `
+                <button type="button" data-calsrch-range="${
+                  p.id
+                }" class="py-1 rounded-xl text-[10px] font-bold transition ${
+                    cs.range === p.id
+                      ? "bg-[#C99464] text-white shadow-sm"
+                      : "text-cream-600"
+                  }">${p.label}</button>
+              `
+                )
+                .join("")}
+            </div>
+
+            ${
+              showAnchorPicker
+                ? `
+              <div class="flex items-center justify-between gap-1.5 bg-white/90 px-2.5 py-1.5 rounded-2xl border border-cream-200 text-[10.5px]">
+                <span class="font-bold text-cream-600 shrink-0">スタート日:</span>
+                <button type="button" data-calsrch-anchor="true" class="px-2.5 py-1 rounded-xl bg-cream-100 border border-cream-300 font-bold text-cream-800 active:scale-95 transition">
+                  📅 ${formatDisplayDate(cs.anchorDate, true)} ▾
+                </button>
+                <span class="text-[9.5px] text-cream-500 truncate">${
+                  range.start === range.end
+                    ? formatDisplayDate(range.start)
+                    : `${formatDisplayDate(range.start)}〜${formatDisplayDate(
+                        range.end
+                      )}`
+                }</span>
+              </div>
+            `
+                : ""
+            }
+
+            ${
+              cs.range === "free"
+                ? `
+              <div class="flex items-center gap-1.5 text-xs">
+                <button type="button" data-calsrch-start="true" class="flex-1 py-1.5 px-2 rounded-xl bg-white border border-cream-200 font-bold text-cream-800 text-[10.5px]">📅 ${esc(
+                  cs.startDate
+                )}</button>
+                <span class="text-cream-500 font-bold">〜</span>
+                <button type="button" data-calsrch-end="true" class="flex-1 py-1.5 px-2 rounded-xl bg-white border border-cream-200 font-bold text-cream-800 text-[10.5px]">📅 ${esc(
+                  cs.endDate
+                )}</button>
+              </div>
+            `
+                : ""
+            }
+
+            ${
+              cs.query
+                ? `
+              <div class="space-y-1.5 pt-1 border-t border-cream-200/80">
+                <div class="flex items-center justify-between text-[11px] font-bold text-cream-700 px-0.5">
+                  <span>🎯 ヒット ${hits.length}件（${
+                    matchedDates.size
+                  }日・タップで移動）</span>
+                  ${
+                    cs.activeDate
+                      ? `<span class="text-[10px] text-[#A87544]">選択中: ${formatDisplayDate(
+                          cs.activeDate
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+                ${
+                  hits.length === 0
+                    ? `<div class="text-[11px] text-cream-500 py-1 px-1">一致する予定・記録はありません</div>`
+                    : `
+                  <div class="max-h-40 overflow-y-auto space-y-1 pr-0.5 cell-scroll">
+                    ${hits
+                      .map(
+                        (h) => `
+                      <button type="button" data-calsrch-jump="${esc(
+                        h.date
+                      )}" class="w-full text-left p-2 rounded-2xl border transition flex items-start justify-between gap-2 ${
+                          cs.activeDate === h.date
+                            ? "bg-[#FDF2E3] border-[#C99464] ring-1 ring-[#C99464]"
+                            : "bg-white border-cream-200 hover:bg-cream-100/70"
+                        }">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-cream-200/80 text-cream-800 shrink-0">${esc(
+                              h.badge
+                            )}</span>
+                            <span class="text-[11px] font-bold text-[#A87544] shrink-0">${formatDisplayDate(
+                              h.date,
+                              true
+                            )} ${esc(h.time)}</span>
+                          </div>
+                          <div class="text-xs font-bold text-cream-800 truncate mt-0.5">${esc(
+                            h.title
+                          )}</div>
+                          ${
+                            h.sub
+                              ? `<div class="text-[10px] text-cream-600 truncate">${esc(
+                                  h.sub
+                                )}</div>`
+                              : ""
+                          }
+                        </div>
+                        <span class="text-[10px] font-bold text-[#A87544] shrink-0 mt-1">移動 ›</span>
+                      </button>
+                    `
+                      )
+                      .join("")}
+                  </div>
+                `
+                }
+              </div>
+            `
+                : ""
+            }
+          </div>
+        `;
+      }
+
+      function attachCalendarSearchListeners(container) {
+        const cs = ensureCalendarSearchState();
+        container.querySelectorAll("[data-calsrch-toggle]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            if (cs.open && cs.query) {
+              cs.query = "";
+            }
+            cs.open = !cs.open;
+            renderApp();
+          };
+        });
+
+        const inp = container.querySelector('[data-calsrch-input="true"]');
+        if (inp) {
+          let composing = false;
+          inp.addEventListener("compositionstart", () => {
+            composing = true;
+          });
+          inp.addEventListener("compositionend", () => {
+            composing = false;
+            cs.query = inp.value;
+            renderApp();
+          });
+          inp.addEventListener("input", () => {
+            cs.query = inp.value;
+            if (!composing) renderApp();
+          });
+        }
+
+        const clrBtn = container.querySelector('[data-calsrch-clear="true"]');
+        if (clrBtn) {
+          clrBtn.onclick = (e) => {
+            e.stopPropagation();
+            cs.query = "";
+            cs.activeDate = "";
+            renderApp();
+          };
+        }
+
+        container.querySelectorAll("[data-calsrch-range]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            cs.range = btn.dataset.calsrchRange;
+            renderApp();
+          };
+        });
+
+        const anchorBtn = container.querySelector(
+          '[data-calsrch-anchor="true"]'
+        );
+        if (anchorBtn) {
+          anchorBtn.onclick = (e) => {
+            e.stopPropagation();
+            openDatePicker(
+              cs.anchorDate || state.focusDate || getTodayStr(),
+              (d) => {
+                cs.anchorDate = d;
+                renderApp();
+              }
+            );
+          };
+        }
+
+        const stBtn = container.querySelector('[data-calsrch-start="true"]');
+        if (stBtn) {
+          stBtn.onclick = (e) => {
+            e.stopPropagation();
+            openDatePicker(cs.startDate, (d) => {
+              cs.startDate = d;
+              renderApp();
+            });
+          };
+        }
+        const enBtn = container.querySelector('[data-calsrch-end="true"]');
+        if (enBtn) {
+          enBtn.onclick = (e) => {
+            e.stopPropagation();
+            openDatePicker(cs.endDate, (d) => {
+              cs.endDate = d;
+              renderApp();
+            });
+          };
+        }
+
+        container.querySelectorAll("[data-calsrch-jump]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            jumpToCalendarSearchDate(btn.dataset.calsrchJump);
+          };
+        });
+      }
+
       function render1DayCalendar(container) {
         const dateStr = state.focusDate;
         const rec = getDayRecords(dateStr);
@@ -7345,6 +7859,8 @@
         const isToday = dateStr === todayStr;
         const isPast = dateStr < todayStr;
         const cds = getCountdownsForDate(dateStr);
+        const searchPayload = collectCalendarSearchHits();
+        const isHit = searchPayload.matchedDates.has(dateStr);
 
         const walkTotal = rec.activity
           .filter((a) => a.type === "walk")
@@ -7363,780 +7879,700 @@
           .reduce((s, m) => s + (Number(m.total) || 0), 0);
 
         let html = `
-                      <div ${
-                        isToday ? 'data-is-today="true"' : ""
-                      } class="p-3 pb-24 space-y-3 ${
-          isPast ? "past-day-bg min-h-full" : ""
-        }">
-                        <div class="bg-cream-50 rounded-3xl p-3.5 border border-cream-200 shadow-sm">
-                          <div class="flex items-center justify-between mb-2">
-                            <div class="text-base font-bold text-cream-800">${formatDisplayDate(
-                              dateStr,
-                              true
-                            )}</div>
-                            <div class="flex items-center gap-1">
-                              ${
-                                isToday
-                                  ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-[#C99464] text-white font-bold">今日</span>`
-                                  : ""
-                              }
-                              ${
-                                isPast
-                                  ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-cream-200 text-cream-600 font-bold">過ぎた日</span>`
-                                  : ""
-                              }
-                              ${
-                                hol
-                                  ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-pastel-rose text-pastel-roseText font-bold">${esc(
-                                      hol
-                                    )}</span>`
-                                  : ""
-                              }
-                            </div>
-                          </div>
-                          <div class="grid grid-cols-5 gap-1 text-center">
-                            <div class="bg-white rounded-xl p-1.5 border border-cream-200">
-                              <div class="text-[9px] text-cream-500 font-bold">支出</div>
-                              <div class="text-[10px] font-bold text-pastel-peachText truncate">${formatYen(
-                                expTotal
-                              )}</div>
-                            </div>
-                            <div class="bg-white rounded-xl p-1.5 border border-cream-200">
-                              <div class="text-[9px] text-cream-500 font-bold">収入</div>
-                              <div class="text-[10px] font-bold text-pastel-mintText truncate">${formatYen(
-                                incTotal
-                              )}</div>
-                            </div>
-                            <div class="bg-white rounded-xl p-1.5 border border-cream-200">
-                              <div class="text-[9px] text-cream-500 font-bold">🚶散歩</div>
-                              <div class="text-[10px] font-bold text-pastel-mintText truncate">${formatMinutes(
-                                walkTotal
-                              )}</div>
-                            </div>
-                            <div class="bg-white rounded-xl p-1.5 border border-cream-200">
-                              <div class="text-[9px] text-cream-500 font-bold">📚勉強</div>
-                              <div class="text-[10px] font-bold text-pastel-skyText truncate">${formatMinutes(
-                                studyTotal
-                              )}</div>
-                            </div>
-                            <div class="bg-white rounded-xl p-1.5 border border-cream-200">
-                              <div class="text-[9px] text-cream-500 font-bold">✨他</div>
-                              <div class="text-[10px] font-bold text-pastel-lavenderText truncate">${formatMinutes(
-                                otherTotal
-                              )}</div>
-                            </div>
-                          </div>
-                        </div>
-                    `;
+          <div data-cal-date="${dateStr}" ${
+          isToday ? 'data-is-today="true"' : ""
+        } class="p-3 pb-24 space-y-3 ${isPast ? "past-day-bg min-h-full" : ""}">
+            ${buildCalendarSearchBarHtml(searchPayload)}
+
+            <div class="bg-cream-50 rounded-3xl p-3.5 border ${
+              isHit ? "border-2 border-[#D6A63A]" : "border-cream-200"
+            } shadow-sm">
+              <div class="flex items-center justify-between mb-2 gap-2">
+                <div class="text-base font-bold text-cream-800">${formatDisplayDate(
+                  dateStr,
+                  true
+                )}</div>
+                <div class="flex items-center gap-1 flex-wrap">
+                  ${
+                    isHit
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-[#D6A63A] text-white font-bold">🔍 検索ヒット</span>`
+                      : ""
+                  }
+                  ${
+                    isToday
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-[#C99464] text-white font-bold">今日</span>`
+                      : ""
+                  }
+                  ${
+                    isPast
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-cream-200 text-cream-600 font-bold">過ぎた日</span>`
+                      : ""
+                  }
+                  ${
+                    hol
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-pastel-rose text-pastel-roseText font-bold">${esc(
+                          hol
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+              </div>
+              <div class="grid grid-cols-5 gap-1 text-center">
+                <div class="bg-white rounded-xl p-1.5 border border-cream-200">
+                  <div class="text-[9px] text-cream-500 font-bold">支出</div>
+                  <div class="text-[10px] font-bold text-pastel-peachText truncate">${formatYen(
+                    expTotal
+                  )}</div>
+                </div>
+                <div class="bg-white rounded-xl p-1.5 border border-cream-200">
+                  <div class="text-[9px] text-cream-500 font-bold">収入</div>
+                  <div class="text-[10px] font-bold text-pastel-mintText truncate">${formatYen(
+                    incTotal
+                  )}</div>
+                </div>
+                <div class="bg-white rounded-xl p-1.5 border border-cream-200">
+                  <div class="text-[9px] text-cream-500 font-bold">🚶散歩</div>
+                  <div class="text-[10px] font-bold text-pastel-mintText truncate">${formatMinutes(
+                    walkTotal
+                  )}</div>
+                </div>
+                <div class="bg-white rounded-xl p-1.5 border border-cream-200">
+                  <div class="text-[9px] text-cream-500 font-bold">📚勉強</div>
+                  <div class="text-[10px] font-bold text-pastel-skyText truncate">${formatMinutes(
+                    studyTotal
+                  )}</div>
+                </div>
+                <div class="bg-white rounded-xl p-1.5 border border-cream-200">
+                  <div class="text-[9px] text-cream-500 font-bold">✨他</div>
+                  <div class="text-[10px] font-bold text-pastel-lavenderText truncate">${formatMinutes(
+                    otherTotal
+                  )}</div>
+                </div>
+              </div>
+            </div>
+        `;
 
         if (cds.length > 0) {
           html += `<div class="flex flex-wrap gap-1.5">`;
           cds.forEach((cd) => {
             const vc = getVividColorObj(cd.color?.id || "rose");
             html += `
-                          <div data-edit-type="${
-                            cd.kind || "schedule"
-                          }" data-edit-id="${cd.id}" data-edit-date="${dateStr}"
-                               class="px-3 py-1.5 rounded-2xl text-xs font-bold border cursor-pointer"
-                               style="background:${vc.bg}; border-color:${
+              <div data-edit-type="${cd.kind || "schedule"}" data-edit-id="${
+              cd.id
+            }" data-edit-date="${dateStr}"
+                   class="px-3 py-1.5 rounded-2xl text-xs font-bold border cursor-pointer"
+                   style="background:${vc.bg}; border-color:${
               vc.border
             }; color:${vc.text};">
-                            ⏳ ${esc(cd.text)}
-                          </div>
-                        `;
+                ⏳ ${esc(cd.text)}
+              </div>
+            `;
           });
           html += `</div>`;
         }
 
         html += `
-                      <section class="space-y-1.5">
-                        <div class="flex items-center justify-between px-1">
-                          <span class="text-xs font-bold text-cream-700">📌 予定 (${
-                            rec.schedules.length
-                          })</span>
-                          <button type="button" data-quick-add-type="schedule" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
-                        </div>
-                        ${
-                          rec.schedules.length === 0
-                            ? emptyMiniCard("予定はありません")
-                            : rec.schedules
-                                .map((s) => {
-                                  const c = getVividColorObj(s.color);
-                                  const timeText = s.startTime
-                                    ? s.endTime
-                                      ? `${s.startTime} 〜 ${s.endTime}`
-                                      : s.startTime
-                                    : "終日";
-                                  return `
-                            <div data-edit-type="schedule" data-edit-id="${
-                              s.id
-                            }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="background:${
-                                    c.bg
-                                  }; border-color:${c.border}; color:${
-                                    c.text
-                                  };">
-                              <div class="flex items-center justify-between text-xs font-bold">
-                                <span>🕒 ${esc(timeText)}</span>
-                                <div class="flex items-center gap-1">
-                                  ${
-                                    s.countdownEnabled
-                                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-black/20">⏳${esc(
-                                          s.countdownLabel || "予定"
-                                        )}</span>`
-                                      : ""
-                                  }
-                                  <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
-                                </div>
-                              </div>
-                              <div class="text-sm font-bold mt-1 break-words">${esc(
-                                s.title || "（無題の予定）"
-                              )}</div>
+          <section class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-cream-700">📌 予定 (${
+                rec.schedules.length
+              })</span>
+              <button type="button" data-quick-add-type="schedule" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
+            </div>
+            ${
+              rec.schedules.length === 0
+                ? emptyMiniCard("予定はありません")
+                : rec.schedules
+                    .map((s) => {
+                      const c = getVividColorObj(s.color);
+                      const timeText = s.startTime
+                        ? s.endTime
+                          ? `${s.startTime} 〜 ${s.endTime}`
+                          : s.startTime
+                        : "終日";
+                      return `
+                        <div data-edit-type="schedule" data-edit-id="${
+                          s.id
+                        }" data-edit-date="${dateStr}" style="max-height:340px; background:${
+                        c.bg
+                      }; border-color:${c.border}; color:${
+                        c.text
+                      };" class="p-3 rounded-2xl border cursor-pointer shadow-sm cell-scroll">
+                          <div class="flex items-center justify-between text-xs font-bold">
+                            <span>🕒 ${esc(timeText)}</span>
+                            <div class="flex items-center gap-1">
                               ${
-                                s.location
-                                  ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
-                                      s.location
-                                    )}</div>`
+                                s.countdownEnabled
+                                  ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-black/20">⏳${esc(
+                                      s.countdownLabel || "予定"
+                                    )}</span>`
                                   : ""
                               }
-
-
-
-                              ${(s.memos || [])
-                                .filter(Boolean)
-                                .map(
-                                  (m) =>
-                                    `<div class="text-xs mt-1 bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                      m
-                                    )}</div>`
-                                )
-                                .join("")}
-                        ${
-                          Array.isArray(s.photos) && s.photos.length > 0
-                            ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${s.photos
-                                .map(
-                                  (ph) =>
-                                    `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-white/60 shrink-0" />`
-                                )
-                                .join("")}</div>`
-                            : ""
-                        }
-                      </div>
-
-
-
+                              <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
                             </div>
-
-
-
-                          `;
-                                })
-                                .join("")
-                        }
-                      </section>
-                    `;
-
-        html += `
-                      <section class="space-y-1.5">
-                        <div class="flex items-center justify-between px-1">
-                          <span class="text-xs font-bold text-cream-700">☑️ ToDo・完了記録 (${
-                            rec.todos.length + rec.completedTodos.length
-                          })</span>
-                          <button type="button" data-quick-add-type="todo" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
-                        </div>
-                        ${
-                          rec.todos.length === 0 &&
-                          rec.completedTodos.length === 0
-                            ? emptyMiniCard("ToDoはありません")
-                            : `
-                          ${rec.todos
-                            .map((t) => {
-                              const st = getTodoStatusMeta(t.status);
-                              return `
-                              <div data-edit-type="todo" data-edit-id="${
-                                t.id
-                              }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="${getVividTodoStyle(
-                                t
-                              )}">
-                                <div class="flex items-start gap-2.5">
-                                  <button type="button" data-todo-cycle="${
-                                    t.id
-                                  }" class="w-14 min-h-[52px] rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 active:scale-95 transition ${
-                                st.btnClass
-                              }">
-                                    <span class="text-base leading-none">${
-                                      st.icon
-                                    }</span>
-                                    <span class="text-[9.5px] font-bold mt-1">${
-                                      st.label
-                                    }</span>
-                                  </button>
-                                  <div class="flex-1 min-w-0">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
-                                      <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-black/20 text-white border border-white/25">${esc(
-                                        t.category || "やること"
-                                      )}</span>
-                                      ${
-                                        t.time
-                                          ? `<span class="text-[11px] font-bold text-white/90">🕒${esc(
-                                              t.time
-                                            )}</span>`
-                                          : ""
-                                      }
-                                    </div>
-                                    <div class="text-sm font-bold mt-1 break-words ${
-                                      Number(t.status) === 2
-                                        ? "line-through opacity-80"
-                                        : "text-white"
-                                    }">${esc(t.title || "ToDo")}</div>
-                                    ${
-                                      t.location
-                                        ? `<div class="text-xs text-white/90 mt-0.5">📍 ${esc(
-                                            t.location
-                                          )}</div>`
-                                        : ""
-                                    }
-                                    ${(t.contents || [])
-                                      .filter((c) => c.text)
-                                      .map((c) => {
-                                        const cst = getTodoStatusMeta(c.status);
-                                        return `<button type="button" data-todo-sub="${
-                                          t.id
-                                        }" data-sub-id="${
-                                          c.id
-                                        }" class="w-full text-left flex items-center gap-1.5 px-2 py-1 mt-1 rounded-xl bg-black/20 border border-white/20 text-white text-xs"><span>${
-                                          cst.icon
-                                        }</span><span class="flex-1 break-words ${
-                                          Number(c.status) === 2
-                                            ? "line-through opacity-75"
-                                            : ""
-                                        }">${linkifyTextHtml(
-                                          c.text
-                                        )}</span></button>`;
-                                      })
-                                      .join("")}
-
-
-
-                                      ${(t.memos || [])
-                                        .filter(Boolean)
-                                        .map(
-                                          (m) =>
-                                            `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1 mt-1 text-white break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                              m
-                                            )}</div>`
-                                        )
-                                        .join("")}
-                              ${
-                                Array.isArray(t.photos) && t.photos.length > 0
-                                  ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${t.photos
-                                      .map(
-                                        (ph) =>
-                                          `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-white/60 shrink-0" />`
-                                      )
-                                      .join("")}</div>`
-                                  : ""
-                              }
-                            </div>
-
-                                  </div>
-                                </div>
-                              </div>
-                            `;
-                            })
-                            .join("")}
-                          ${rec.completedTodos
-                            .map(
-                              (t) => `
-                              <!-- 変更後 -->
-                            <div data-edit-type="todo" data-edit-id="${
-                              t.id
-                            }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer cal-card-7lines cell-scroll" style="background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;">
-                              <div class="flex justify-between text-xs font-bold">
-                                <span>✅ ToDo完了記録</span>
-                                <span>${esc(t.completedTime || "")}</span>
-                              </div>
-                              <div class="text-sm font-bold mt-0.5 break-words">${esc(
-                                t.title || "ToDo"
-                              )}</div>
-                              ${
-                                t.location
-                                  ? `<div class="text-xs opacity-90">📍 ${esc(
-                                      t.location
-                                    )}</div>`
-                                  : ""
-                              }
-                            </div>
-                          `
-                            )
-                            .join("")}
-                        `
-                        }
-                      </section>
-                    `;
-
-        html += `
-                      <section class="space-y-1.5">
-                        <div class="flex items-center justify-between px-1">
-                          <span class="text-xs font-bold text-cream-700">🩺 体調・頭痛・薬 (${
-                            rec.health.length
-                          })</span>
-                          <button type="button" data-quick-add-type="health" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
-                        </div>
-                        ${
-                          rec.health.length === 0
-                            ? emptyMiniCard("体調の記録はありません")
-                            : rec.health
-                                .map((h) => {
-                                  const mood = getMoodObj(h.mood);
-                                  const c = getColorObj(h.color || "rose");
-                                  const hMeds = getHealthHeadacheMeds(h);
-                                  const oMeds = getHealthOtherMeds(h);
-                                  return `
-                            <div data-edit-type="health" data-edit-id="${
-                              h.id
-                            }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="background:${
-                                    c.bg
-                                  }; border-color:${c.border}; color:${
-                                    c.text
-                                  };">
-                              <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2">
-                                  ${
-                                    mood
-                                      ? `<span class="text-xl">${mood.emoji}</span><span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${mood.label}</span>`
-                                      : '<span class="text-xs font-bold">🩺 記録</span>'
-                                  }
-                                  ${
-                                    h.time
-                                      ? `<span class="text-xs opacity-80">${esc(
-                                          h.time
-                                        )}</span>`
-                                      : ""
-                                  }
-                                </div>
-                                <span class="text-[10px] px-2 py-0.5 rounded-xl bg-white/60 font-semibold">編集</span>
-                              </div>
-                              ${
-                                h.title
-                                  ? `<div class="text-sm font-bold mt-1 break-words">${esc(
-                                      h.title
-                                    )}</div>`
-                                  : ""
-                              }
-                              ${
-                                h.location
-                                  ? `<div class="text-xs opacity-90 mt-0.5">📍 ${esc(
-                                      h.location
-                                    )}</div>`
-                                  : ""
-                              }
-                              <div class="mt-1.5 space-y-1">
-                                ${
-                                  h.headache
-                                    ? `<div class="text-xs bg-white/75 text-[#A34857] rounded-xl px-2.5 py-1.5 font-semibold whitespace-pre-wrap">⚡ 頭痛発生 ${
-                                        h.headacheTime
-                                          ? `(${esc(h.headacheTime)})`
-                                          : ""
-                                      } ${
-                                        h.headacheMemo
-                                          ? `：${esc(h.headacheMemo)}`
-                                          : ""
-                                      }</div>`
-                                    : ""
-                                }
-                                ${hMeds
-                                  .map(
-                                    (med, idx) =>
-                                      `<div class="text-xs bg-white/75 text-[#5E4A85] rounded-xl px-2.5 py-1.5 font-semibold whitespace-pre-wrap">💊 頭痛薬${
-                                        hMeds.length > 1
-                                          ? `(${idx + 1}回目)`
-                                          : ""
-                                      } ${
-                                        med.time ? `(${esc(med.time)})` : ""
-                                      } ${
-                                        med.memo ? `：${esc(med.memo)}` : ""
-                                      }</div>`
-                                  )
-                                  .join("")}
-                                ${oMeds
-                                  .map(
-                                    (om) =>
-                                      `<div class="text-xs bg-white/75 text-[#3B6685] rounded-xl px-2.5 py-1.5 font-semibold whitespace-pre-wrap">🧴 ${esc(
-                                        om.name || "他の薬"
-                                      )} ${
-                                        om.time ? `(${esc(om.time)})` : ""
-                                      } ${
-                                        om.memo ? `：${esc(om.memo)}` : ""
-                                      }</div>`
-                                  )
-                                  .join("")}
-
-
-                                  ${(h.memos || [])
-                                    .filter(Boolean)
-                                    .map(
-                                      (m) =>
-                                        `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                          m
-                                        )}</div>`
-                                    )
-                                    .join("")}
+                          </div>
+                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
+                            s.title || "（無題の予定）"
+                          )}</div>
                           ${
-                            Array.isArray(h.photos) && h.photos.length > 0
-                              ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${h.photos
-                                  .map(
-                                    (ph) =>
-                                      `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-cream-200 shrink-0" />`
-                                  )
-                                  .join("")}</div>`
+                            s.location
+                              ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
+                                  s.location
+                                )}</div>`
                               : ""
                           }
+                          ${(s.memos || [])
+                            .filter(Boolean)
+                            .map(
+                              (m) =>
+                                `<div class="text-xs mt-1.5 leading-relaxed bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                  m
+                                )}</div>`
+                            )
+                            .join("")}
+                          ${renderCardPhotosHtml(s, "w-14 h-14")}
+                        </div>
+                      `;
+                    })
+                    .join("")
+            }
+          </section>
+        `;
+
+        html += `
+          <section class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-cream-700">☑️ ToDo・完了記録 (${
+                rec.todos.length + rec.completedTodos.length
+              })</span>
+              <button type="button" data-quick-add-type="todo" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
+            </div>
+            ${
+              rec.todos.length === 0 && rec.completedTodos.length === 0
+                ? emptyMiniCard("ToDoはありません")
+                : `
+              ${rec.todos
+                .map((t) => {
+                  const st = getTodoStatusMeta(t.status);
+                  return `
+                    <div data-edit-type="todo" data-edit-id="${
+                      t.id
+                    }" data-edit-date="${dateStr}" style="max-height:340px; ${getVividTodoStyle(
+                    t
+                  )}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cell-scroll">
+                      <div class="flex items-start gap-2.5">
+                        <button type="button" data-todo-cycle="${
+                          t.id
+                        }" class="w-14 min-h-[52px] rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 active:scale-95 transition ${
+                    st.btnClass
+                  }">
+                          <span class="text-base leading-none">${st.icon}</span>
+                          <span class="text-[9.5px] font-bold mt-1">${
+                            st.label
+                          }</span>
+                        </button>
+                        <div class="flex-1 min-w-0">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-black/20 text-white border border-white/25">${esc(
+                              t.category || "やること"
+                            )}</span>
+                            ${
+                              t.time
+                                ? `<span class="text-[11px] font-bold text-white/90">🕒${esc(
+                                    t.time
+                                  )}</span>`
+                                : ""
+                            }
+                          </div>
+                          <div class="text-sm font-bold mt-1 leading-relaxed break-words ${
+                            Number(t.status) === 2
+                              ? "line-through opacity-80"
+                              : "text-white"
+                          }">${esc(t.title || "ToDo")}</div>
+                          ${
+                            t.location
+                              ? `<div class="text-xs text-white/90 mt-0.5">📍 ${esc(
+                                  t.location
+                                )}</div>`
+                              : ""
+                          }
+                          ${(t.contents || [])
+                            .filter((c) => c.text)
+                            .map((c) => {
+                              const cst = getTodoStatusMeta(c.status);
+                              return `<button type="button" data-todo-sub="${
+                                t.id
+                              }" data-sub-id="${
+                                c.id
+                              }" class="w-full text-left flex items-center gap-1.5 px-2.5 py-1.5 mt-1 rounded-xl bg-black/20 border border-white/20 text-white text-xs leading-relaxed"><span>${
+                                cst.icon
+                              }</span><span class="flex-1 break-words ${
+                                Number(c.status) === 2
+                                  ? "line-through opacity-75"
+                                  : ""
+                              }">${linkifyTextHtml(c.text)}</span></button>`;
+                            })
+                            .join("")}
+                          ${(t.memos || [])
+                            .filter(Boolean)
+                            .map(
+                              (m) =>
+                                `<div class="text-xs bg-black/20 rounded-xl px-2.5 py-1.5 mt-1 leading-relaxed text-white break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                  m
+                                )}</div>`
+                            )
+                            .join("")}
+                          ${renderCardPhotosHtml(t, "w-14 h-14")}
                         </div>
                       </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+              ${rec.completedTodos
+                .map(
+                  (t) => `
+                  <div data-edit-type="todo" data-edit-id="${
+                    t.id
+                  }" data-edit-date="${dateStr}" style="max-height:260px; background-color:#6B7280; border-color:#4B5563; color:#FFFFFF;" class="p-3 rounded-2xl border cursor-pointer cell-scroll">
+                    <div class="flex justify-between text-xs font-bold">
+                      <span>✅ ToDo完了記録</span>
+                      <span>${esc(t.completedTime || "")}</span>
+                    </div>
+                    <div class="text-sm font-bold mt-0.5 break-words">${esc(
+                      t.title || "ToDo"
+                    )}</div>
+                    ${
+                      t.location
+                        ? `<div class="text-xs opacity-90">📍 ${esc(
+                            t.location
+                          )}</div>`
+                        : ""
+                    }
+                  </div>
+                `
+                )
+                .join("")}
+            `
+            }
+          </section>
+        `;
 
-                              </div>
+        html += `
+          <section class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-cream-700">🩺 体調・頭痛・薬 (${
+                rec.health.length
+              })</span>
+              <button type="button" data-quick-add-type="health" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
+            </div>
+            ${
+              rec.health.length === 0
+                ? emptyMiniCard("体調の記録はありません")
+                : rec.health
+                    .map((h) => {
+                      const mood = getMoodObj(h.mood);
+                      const c = getColorObj(h.color || "rose");
+                      const hMeds = getHealthHeadacheMeds(h);
+                      const oMeds = getHealthOtherMeds(h);
+                      return `
+                        <div data-edit-type="health" data-edit-id="${
+                          h.id
+                        }" data-edit-date="${dateStr}" style="max-height:340px; background:${
+                        c.bg
+                      }; border-color:${c.border}; color:${
+                        c.text
+                      };" class="p-3 rounded-2xl border cursor-pointer shadow-sm cell-scroll">
+                          <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                              ${
+                                mood
+                                  ? `<span class="text-xl">${mood.emoji}</span><span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${mood.label}</span>`
+                                  : '<span class="text-xs font-bold">🩺 記録</span>'
+                              }
+                              ${
+                                h.time
+                                  ? `<span class="text-xs opacity-80">${esc(
+                                      h.time
+                                    )}</span>`
+                                  : ""
+                              }
                             </div>
-                          `;
-                                })
-                                .join("")
-                        }
-                      </section>
-                    `;
+                            <span class="text-[10px] px-2 py-0.5 rounded-xl bg-white/60 font-semibold">編集</span>
+                          </div>
+                          ${
+                            h.title
+                              ? `<div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
+                                  h.title
+                                )}</div>`
+                              : ""
+                          }
+                          ${
+                            h.location
+                              ? `<div class="text-xs opacity-90 mt-0.5">📍 ${esc(
+                                  h.location
+                                )}</div>`
+                              : ""
+                          }
+                          <div class="mt-1.5 space-y-1">
+                            ${
+                              h.headache
+                                ? `<div class="text-xs bg-white/75 text-[#A34857] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">⚡ 頭痛発生 ${
+                                    h.headacheTime
+                                      ? `(${esc(h.headacheTime)})`
+                                      : ""
+                                  } ${
+                                    h.headacheMemo
+                                      ? `：${esc(h.headacheMemo)}`
+                                      : ""
+                                  }</div>`
+                                : ""
+                            }
+                            ${hMeds
+                              .map(
+                                (med, idx) =>
+                                  `<div class="text-xs bg-white/75 text-[#5E4A85] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">💊 頭痛薬${
+                                    hMeds.length > 1 ? `(${idx + 1}回目)` : ""
+                                  } ${med.time ? `(${esc(med.time)})` : ""} ${
+                                    med.memo ? `：${esc(med.memo)}` : ""
+                                  }</div>`
+                              )
+                              .join("")}
+                            ${oMeds
+                              .map(
+                                (om) =>
+                                  `<div class="text-xs bg-white/75 text-[#3B6685] rounded-xl px-2.5 py-1.5 font-semibold leading-relaxed whitespace-pre-wrap">🧴 ${esc(
+                                    om.name || "他の薬"
+                                  )} ${om.time ? `(${esc(om.time)})` : ""} ${
+                                    om.memo ? `：${esc(om.memo)}` : ""
+                                  }</div>`
+                              )
+                              .join("")}
+                            ${(h.memos || [])
+                              .filter(Boolean)
+                              .map(
+                                (m) =>
+                                  `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                    m
+                                  )}</div>`
+                              )
+                              .join("")}
+                            ${renderCardPhotosHtml(h, "w-14 h-14")}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")
+            }
+          </section>
+        `;
 
         if (state.data.dailyTasks.length > 0) {
           html += `
-                        <section class="space-y-1.5">
-                          <div class="px-1 text-xs font-bold text-cream-700">✅ 毎日やること (${
-                            rec.dailyDoneCount
-                          }/${state.data.dailyTasks.length})</div>
-                          <div class="bg-cream-50 rounded-2xl p-2.5 border border-cream-200 space-y-1.5 cal-card-7lines cell-scroll">
-                            ${state.data.dailyTasks
-                              .map((task) => {
-                                const log = rec.dailyMap[task.id] || {};
-                                return `
-                                <div class="flex items-start gap-2.5 p-2 rounded-xl bg-white border border-cream-200/70">
-                                  <input type="checkbox" data-daily-toggle="${dateStr}" data-task-id="${
-                                  task.id
-                                }" ${
-                                  log.done ? "checked" : ""
-                                } class="w-4 h-4 mt-0.5 accent-[#8BA88E]" />
-                                  <div class="flex-1 min-w-0">
-                                    <div class="text-xs font-bold ${
-                                      log.done
-                                        ? "line-through text-cream-400"
-                                        : "text-cream-800"
-                                    }">${esc(task.name)}</div>
-                                    ${
-                                      log.time || log.memo
-                                        ? `<div class="text-[11px] text-cream-500 mt-0.5 whitespace-pre-wrap">${
-                                            log.time
-                                              ? `🕒${esc(log.time)} `
-                                              : ""
-                                          }${
-                                            log.memo ? `📝${esc(log.memo)}` : ""
-                                          }</div>`
-                                        : ""
-                                    }
-                                  </div>
-                                  <button type="button" data-daily-detail="${dateStr}" data-task-id="${
-                                  task.id
-                                }" class="text-[10px] px-2 py-1 rounded-xl bg-cream-200/80 text-cream-700 font-bold shrink-0">時間・メモ</button>
-                                </div>
-                              `;
-                              })
-                              .join("")}
-                          </div>
-                        </section>
-                      `;
+            <section class="space-y-1.5">
+              <div class="px-1 text-xs font-bold text-cream-700">✅ 毎日やること (${
+                rec.dailyDoneCount
+              }/${state.data.dailyTasks.length})</div>
+              <div style="max-height:340px;" class="bg-cream-50 rounded-2xl p-2.5 border border-cream-200 space-y-1.5 cell-scroll">
+                ${state.data.dailyTasks
+                  .map((task) => {
+                    const log = rec.dailyMap[task.id] || {};
+                    return `
+                      <div class="flex items-start gap-2.5 p-2 rounded-xl bg-white border border-cream-200/70">
+                        <input type="checkbox" data-daily-toggle="${dateStr}" data-task-id="${
+                      task.id
+                    }" ${
+                      log.done ? "checked" : ""
+                    } class="w-4 h-4 mt-0.5 accent-[#8BA88E]" />
+                        <div class="flex-1 min-w-0">
+                          <div class="text-xs font-bold leading-relaxed ${
+                            log.done
+                              ? "line-through text-cream-400"
+                              : "text-cream-800"
+                          }">${esc(task.name)}</div>
+                          ${
+                            log.time || log.memo
+                              ? `<div class="text-[11px] text-cream-500 mt-0.5 leading-relaxed whitespace-pre-wrap">${
+                                  log.time ? `🕒${esc(log.time)} ` : ""
+                                }${log.memo ? `📝${esc(log.memo)}` : ""}</div>`
+                              : ""
+                          }
+                        </div>
+                        <button type="button" data-daily-detail="${dateStr}" data-task-id="${
+                      task.id
+                    }" class="text-[10px] px-2 py-1 rounded-xl bg-cream-200/80 text-cream-700 font-bold shrink-0">時間・メモ</button>
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            </section>
+          `;
         }
 
         html += `
-                      <section class="space-y-1.5">
-                        <div class="flex items-center justify-between px-1">
-                          <span class="text-xs font-bold text-cream-700">💰 お金の記録 (${
-                            rec.money.length
-                          })</span>
-                          <button type="button" data-quick-add-type="money" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
-                        </div>
-                        ${
-                          rec.money.length === 0
-                            ? emptyMiniCard("お金の記録はありません")
-                            : rec.money
-                                .map((m) => {
-                                  const c = getColorObj(
-                                    m.color ||
-                                      (m.type === "income" ? "mint" : "butter")
-                                  );
-                                  const sign = m.type === "income" ? "+" : "-";
-                                  const mb = renderFavStarBadges(
-                                    m.favorite,
-                                    m.rating,
-                                    false
-                                  );
-                                  return `
-                            <div data-edit-type="money" data-edit-id="${
-                              m.id
-                            }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="background:${
-                                    c.bg
-                                  }; border-color:${c.border}; color:${
-                                    c.text
-                                  };">
-                              <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-1.5 flex-wrap">
-                                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/75 font-bold">${
-                                    m.type === "income" ? "収入" : "支出"
-                                  }・${esc(m.category)}</span>
-                                  ${
-                                    m.paymentMethod
-                                      ? `<span class="text-[10px] opacity-85">💳 ${esc(
-                                          m.paymentMethod
-                                        )}</span>`
-                                      : ""
-                                  }
-                                </div>
-                                <span class="text-sm font-bold">${sign}${formatYen(
-                                    m.total
-                                  )}</span>
-                              </div>
+          <section class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-cream-700">💰 お金の記録 (${
+                rec.money.length
+              })</span>
+              <button type="button" data-quick-add-type="money" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
+            </div>
+            ${
+              rec.money.length === 0
+                ? emptyMiniCard("お金の記録はありません")
+                : rec.money
+                    .map((m) => {
+                      const c = getColorObj(
+                        m.color || (m.type === "income" ? "mint" : "butter")
+                      );
+                      const sign = m.type === "income" ? "+" : "-";
+                      const mb = renderFavStarBadges(
+                        m.favorite,
+                        m.rating,
+                        false
+                      );
+                      return `
+                        <div data-edit-type="money" data-edit-id="${
+                          m.id
+                        }" data-edit-date="${dateStr}" style="max-height:340px; background:${
+                        c.bg
+                      }; border-color:${c.border}; color:${
+                        c.text
+                      };" class="p-3 rounded-2xl border cursor-pointer shadow-sm cell-scroll">
+                          <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                              <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/75 font-bold">${
+                                m.type === "income" ? "収入" : "支出"
+                              }・${esc(m.category)}</span>
                               ${
-                                mb
-                                  ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${mb}</div>`
+                                m.paymentMethod
+                                  ? `<span class="text-[10px] opacity-85">💳 ${esc(
+                                      m.paymentMethod
+                                    )}</span>`
                                   : ""
                               }
-                              <div class="text-[11px] opacity-85 mt-1">${
-                                m.time ? `🕒 ${esc(m.time)} ` : ""
-                              }${
-                                    m.location
-                                      ? formatLocationWithCount(
-                                          state.data.moneyLogs,
-                                          m,
-                                          false
-                                        )
-                                      : ""
-                                  }</div>
-                              ${
-                                (m.items || []).filter(
-                                  (it) => it.name || it.amount
-                                ).length > 0
-                                  ? `
-                                <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-0.5">
-                                  ${(m.items || [])
-                                    .filter((it) => it.name || it.amount)
-                                    .map((it) => {
-                                      const ib = renderFavStarBadges(
-                                        it.favorite,
-                                        it.rating,
-                                        true
-                                      );
-                                      return `<div class="flex justify-between items-start text-xs gap-2"><span class="break-words">${esc(
-                                        it.name || "項目"
-                                      )}${
-                                        ib
-                                          ? ` <span class="text-[10px] font-bold">${ib}</span>`
-                                          : ""
-                                      }</span><span class="font-bold shrink-0">${formatYen(
-                                        it.amount
-                                      )}</span></div>`;
-                                    })
-                                    .join("")}
-                                </div>
-                              `
-                                  : ""
-                              }
-
-
-                              ${(m.memos || [])
-                                .filter(Boolean)
-                                .map(
-                                  (memo) =>
-                                    `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                      memo
-                                    )}</div>`
-                                )
-                                .join("")}
-                        ${
-                          Array.isArray(m.photos) && m.photos.length > 0
-                            ? `<div class="flex gap-1 overflow-x-auto no-scrollbar mt-1.5">${m.photos
-                                .map(
-                                  (ph) =>
-                                    `<img src="${ph.dataUrl}" class="w-12 h-12 rounded-lg object-cover border border-cream-200 shrink-0" />`
-                                )
-                                .join("")}</div>`
-                            : ""
-                        }
-                      </div>
-
                             </div>
-                          `;
+                            <span class="text-sm font-bold">${sign}${formatYen(
+                        m.total
+                      )}</span>
+                          </div>
+                          ${
+                            mb
+                              ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${mb}</div>`
+                              : ""
+                          }
+                          <div class="text-[11px] opacity-85 mt-1">${
+                            m.time ? `🕒 ${esc(m.time)} ` : ""
+                          }${
+                        m.location
+                          ? formatLocationWithCount(
+                              state.data.moneyLogs,
+                              m,
+                              false
+                            )
+                          : ""
+                      }</div>
+                          ${
+                            (m.items || []).filter((it) => it.name || it.amount)
+                              .length > 0
+                              ? `
+                            <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
+                              ${(m.items || [])
+                                .filter((it) => it.name || it.amount)
+                                .map((it) => {
+                                  const ib = renderFavStarBadges(
+                                    it.favorite,
+                                    it.rating,
+                                    true
+                                  );
+                                  return `<div class="flex justify-between items-start text-xs leading-relaxed gap-2"><span class="break-words">${esc(
+                                    it.name || "項目"
+                                  )}${
+                                    ib
+                                      ? ` <span class="text-[10px] font-bold">${ib}</span>`
+                                      : ""
+                                  }</span><span class="font-bold shrink-0">${formatYen(
+                                    it.amount
+                                  )}</span></div>`;
                                 })
-                                .join("")
-                        }
-                      </section>
-                    `;
+                                .join("")}
+                            </div>
+                          `
+                              : ""
+                          }
+                          ${(m.memos || [])
+                            .filter(Boolean)
+                            .map(
+                              (memo) =>
+                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                  memo
+                                )}</div>`
+                            )
+                            .join("")}
+                          ${renderCardPhotosHtml(m, "w-14 h-14")}
+                        </div>
+                      `;
+                    })
+                    .join("")
+            }
+          </section>
+        `;
 
         html += `
-                      <section class="space-y-1.5">
-                        <div class="flex items-center justify-between px-1">
-                          <span class="text-xs font-bold text-cream-700">🌿 活動記録 (${
-                            rec.activity.length
-                          })</span>
-                          <button type="button" data-quick-add-type="activity" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
-                        </div>
-                        ${
-                          rec.activity.length === 0
-                            ? emptyMiniCard(
-                                "散歩・勉強・外・家・ご飯などの記録はありません"
-                              )
-                            : rec.activity
-                                .map((a) => {
-                                  const meta = getActivityMeta(a.type);
-                                  const c = getColorObj(
-                                    a.color || meta.defaultColor
+          <section class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-cream-700">🌿 活動記録 (${
+                rec.activity.length
+              })</span>
+              <button type="button" data-quick-add-type="activity" data-quick-add-date="${dateStr}" class="text-[11px] font-bold text-[#A87544]">＋追加</button>
+            </div>
+            ${
+              rec.activity.length === 0
+                ? emptyMiniCard(
+                    "散歩・勉強・外・家・ご飯などの記録はありません"
+                  )
+                : rec.activity
+                    .map((a) => {
+                      const meta = getActivityMeta(a.type);
+                      const c = getColorObj(a.color || meta.defaultColor);
+                      const ab = renderFavStarBadges(
+                        a.favorite,
+                        a.rating,
+                        false
+                      );
+                      return `
+                        <div data-edit-type="activity" data-edit-id="${
+                          a.id
+                        }" data-edit-date="${dateStr}" style="max-height:340px; background:${
+                        c.bg
+                      }; border-color:${c.border}; color:${
+                        c.text
+                      };" class="p-3 rounded-2xl border cursor-pointer shadow-sm cell-scroll">
+                          <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${
+                              meta.icon
+                            } ${meta.label}</span>
+                            ${
+                              Number(a.durationMinutes) > 0
+                                ? `<span class="text-sm font-bold">⏱ ${formatMinutes(
+                                    a.durationMinutes
+                                  )}</span>`
+                                : ""
+                            }
+                          </div>
+                          ${
+                            ab
+                              ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${ab}</div>`
+                              : ""
+                          }
+                          <div class="text-sm font-bold mt-1 leading-relaxed break-words">${esc(
+                            a.title || meta.label
+                          )}</div>
+                          <div class="text-[11px] opacity-85 mt-0.5">${
+                            a.time ? `🕒 ${esc(a.time)} ` : ""
+                          }${
+                        a.location
+                          ? formatLocationWithCount(
+                              state.data.activityLogs,
+                              a,
+                              false
+                            )
+                          : ""
+                      }</div>
+                          ${
+                            a.type === "meal" &&
+                            Array.isArray(a.mealItems) &&
+                            a.mealItems.filter((mi) => mi && mi.text).length > 0
+                              ? `
+                            <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
+                              ${a.mealItems
+                                .filter((mi) => mi && mi.text)
+                                .map((mi) => {
+                                  const mib = renderFavStarBadges(
+                                    mi.favorite,
+                                    mi.rating,
+                                    true
                                   );
-                                  const ab = renderFavStarBadges(
-                                    a.favorite,
-                                    a.rating,
-                                    false
-                                  );
-                                  return `
-                            <div data-edit-type="activity" data-edit-id="${
-                              a.id
-                            }" data-edit-date="${dateStr}" class="p-3 rounded-2xl border cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="background:${
-                                    c.bg
-                                  }; border-color:${c.border}; color:${
-                                    c.text
-                                  };">
-                              <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${
-                                  meta.icon
-                                } ${meta.label}</span>
-                                ${
-                                  Number(a.durationMinutes) > 0
-                                    ? `<span class="text-sm font-bold">⏱ ${formatMinutes(
-                                        a.durationMinutes
-                                      )}</span>`
-                                    : ""
-                                }
-                              </div>
-                              ${
-                                ab
-                                  ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${ab}</div>`
-                                  : ""
-                              }
-                              <div class="text-sm font-bold mt-1 break-words">${esc(
-                                a.title || meta.label
-                              )}</div>
-                              <div class="text-[11px] opacity-85 mt-0.5">${
-                                a.time ? `🕒 ${esc(a.time)} ` : ""
-                              }${
-                                    a.location
-                                      ? formatLocationWithCount(
-                                          state.data.activityLogs,
-                                          a,
-                                          false
-                                        )
+                                  return `<div class="text-xs flex items-start justify-between gap-2 leading-relaxed"><span class="break-words">🍽️ ${
+                                    mi.slot
+                                      ? `<span class="font-bold">[${esc(
+                                          mi.slot
+                                        )}]</span> `
                                       : ""
-                                  }</div>
-                              ${
-                                a.type === "meal" &&
-                                Array.isArray(a.mealItems) &&
-                                a.mealItems.filter((mi) => mi && mi.text)
-                                  .length > 0
-                                  ? `
-                                <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
-                                  ${a.mealItems
-                                    .filter((mi) => mi && mi.text)
-                                    .map((mi) => {
-                                      const mib = renderFavStarBadges(
-                                        mi.favorite,
-                                        mi.rating,
-                                        true
-                                      );
-                                      return `<div class="text-xs flex items-start justify-between gap-2"><span class="break-words">🍽️ ${
-                                        mi.slot
-                                          ? `<span class="font-bold">[${esc(
-                                              mi.slot
-                                            )}]</span> `
-                                          : ""
-                                      }${esc(mi.text)}</span>${
-                                        mib
-                                          ? `<span class="text-[10px] font-bold shrink-0">${mib}</span>`
-                                          : ""
-                                      }</div>`;
-                                    })
-                                    .join("")}
-                                </div>
-                              `
-                                  : ""
-                              }
-
-
-
-                              ${
-                                Array.isArray(a.activityItems) &&
-                                a.activityItems.length > 0
-                                  ? `
-                                <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
-                                  ${a.activityItems
-                                    .filter(
-                                      (ai) =>
-                                        ai &&
-                                        (ai.text ||
-                                          (ai.locations &&
-                                            ai.locations.length > 0))
-                                    )
-                                    .map((ai) => {
-                                      const am = getActivityMeta(
-                                        ai.type || a.type
-                                      );
-                                      const locs = Array.isArray(ai.locations)
-                                        ? ai.locations
-                                            .map((x) => String(x || "").trim())
-                                            .filter(Boolean)
-                                        : [];
-                                      const locText =
-                                        locs.length > 0
-                                          ? ` <span class="text-[11px] opacity-85">📍${esc(
-                                              locs.join("・")
-                                            )}</span>`
-                                          : "";
-                                      return `<div class="text-xs break-words whitespace-pre-wrap">${
-                                        am.icon
-                                      } ${esc(
-                                        ai.text || am.label
-                                      )}${locText}</div>`;
-                                    })
-                                    .join("")}
-                                </div>
-                              `
-                                  : ""
-                              }
-                              ${(a.memos || [])
-                                .filter(Boolean)
-                                .map(
-                                  (m) =>
-                                    `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                      m
-                                    )}</div>`
-                                )
-                                .join("")}
-                              ${renderCardPhotosHtml(a, "w-12 h-12")}
-
-                              ${
-                                a.type === "study"
-                                  ? `<button type="button" data-study-review="${a.id}" class="mt-2 w-full py-1.5 rounded-xl bg-white/85 text-pastel-skyText text-[11px] font-bold border border-blue-200">🔁 2日後・1週間後など復習プランに入れる</button>`
-                                  : ""
-                              }
-                            </div>
-                          `;
+                                  }${esc(mi.text)}</span>${
+                                    mib
+                                      ? `<span class="text-[10px] font-bold shrink-0">${mib}</span>`
+                                      : ""
+                                  }</div>`;
                                 })
-                                .join("")
-                        }
-                      </section>
-                    `;
+                                .join("")}
+                            </div>
+                          `
+                              : ""
+                          }
+                          ${
+                            Array.isArray(a.activityItems) &&
+                            a.activityItems.length > 0
+                              ? `
+                            <div class="mt-1.5 bg-white/60 rounded-xl p-2 space-y-1">
+                              ${a.activityItems
+                                .filter(
+                                  (ai) =>
+                                    ai &&
+                                    (ai.text ||
+                                      (ai.locations && ai.locations.length > 0))
+                                )
+                                .map((ai) => {
+                                  const am = getActivityMeta(ai.type || a.type);
+                                  const locs = Array.isArray(ai.locations)
+                                    ? ai.locations
+                                        .map((x) => String(x || "").trim())
+                                        .filter(Boolean)
+                                    : [];
+                                  const locText =
+                                    locs.length > 0
+                                      ? ` <span class="text-[11px] opacity-85">📍${esc(
+                                          locs.join("・")
+                                        )}</span>`
+                                      : "";
+                                  return `<div class="text-xs leading-relaxed break-words whitespace-pre-wrap">${
+                                    am.icon
+                                  } ${esc(
+                                    ai.text || am.label
+                                  )}${locText}</div>`;
+                                })
+                                .join("")}
+                            </div>
+                          `
+                              : ""
+                          }
+                          ${(a.memos || [])
+                            .filter(Boolean)
+                            .map(
+                              (m) =>
+                                `<div class="text-xs bg-white/65 rounded-xl px-2.5 py-1.5 mt-1.5 leading-relaxed break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                                  m
+                                )}</div>`
+                            )
+                            .join("")}
+                          ${renderCardPhotosHtml(a, "w-14 h-14")}
+                          ${
+                            a.type === "study"
+                              ? `<button type="button" data-study-review="${a.id}" class="mt-2 w-full py-1.5 rounded-xl bg-white/85 text-pastel-skyText text-[11px] font-bold border border-blue-200">🔁 2日後・1週間後など復習プランに入れる</button>`
+                              : ""
+                          }
+                        </div>
+                      `;
+                    })
+                    .join("")
+            }
+          </section>
+        `;
 
         html += `</div>`;
         container.innerHTML = html;
+        attachCalendarSearchListeners(container);
         attachCalendarCellListeners(container);
         attachDailyListeners(container);
       }
@@ -16240,37 +16676,8 @@
           mv.editMoveMode = false;
         }
 
-        const topTabsHtml = `
-          <div class="grid grid-cols-4 gap-1 bg-cream-200/70 p-1 rounded-2xl">
-            ${[
-              { id: "health", label: "🩺 健康" },
-              { id: "money", label: "💰 お金" },
-              { id: "meal", label: "🍽️ ご飯" },
-              { id: "walk", label: "🚶 散歩" },
-              { id: "study", label: "📚 勉強" },
-              { id: "out", label: "🌤️ 外" },
-              { id: "home", label: "🏠 家" },
-              { id: "map", label: "🗺️ マップ" },
-            ]
-              .map(
-                (t) => `
-              <button type="button" data-an-tab="${
-                t.id
-              }" class="py-1.5 rounded-xl text-[10.5px] font-bold transition ${
-                  t.id === "map"
-                    ? "bg-cream-50 text-cream-800 shadow-sm"
-                    : "text-cream-600"
-                }">${t.label}</button>
-            `
-              )
-              .join("")}
-          </div>
-        `;
-
         container.innerHTML = `
-          <div class="p-3 pb-12 space-y-3">
-            ${topTabsHtml}
-
+          <div class="space-y-3">
             <div class="bg-cream-50 rounded-3xl p-3 border border-cream-200 shadow-sm space-y-2.5">
               <div class="flex items-center justify-between gap-1.5">
                 <div class="text-xs font-bold text-cream-800 truncate">🗺️ 行った場所マップ（${
@@ -16353,37 +16760,6 @@
                   .join("")}
               </div>
 
-              <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
-                <button type="button" data-map-folder="all" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
-                  mv.folderId === "all"
-                    ? "bg-[#8BA88E] text-white border-[#8BA88E]"
-                    : "bg-white text-cream-700 border-cream-200"
-                }">📂 すべて</button>
-                ${placeFoldersStore.folders
-                  .map(
-                    (f) => `
-                  <button type="button" data-map-folder="${
-                    f.id
-                  }" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
-                      mv.folderId === f.id
-                        ? "bg-[#8BA88E] text-white border-[#8BA88E]"
-                        : "bg-white text-cream-700 border-cream-200"
-                    }">${esc(f.icon)} ${esc(f.name)}</button>
-                `
-                  )
-                  .join("")}
-                ${
-                  placeFoldersStore.folders.length > 0
-                    ? `<button type="button" data-map-folder="unassigned" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
-                        mv.folderId === "unassigned"
-                          ? "bg-[#8BA88E] text-white border-[#8BA88E]"
-                          : "bg-white text-cream-600 border-cream-200"
-                      }">未分類</button>`
-                    : ""
-                }
-                <button type="button" id="map-quick-add-folder" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 bg-cream-200/80 text-cream-800">＋ フォルダ</button>
-              </div>
-
               ${
                 places.length > 0 && (mv.editPanelOpen || mv.editMoveMode)
                   ? `
@@ -16437,13 +16813,44 @@
               </div>
             </div>
 
-            <div class="bg-white rounded-3xl p-3 border border-cream-200 shadow-xs space-y-2">
+            <div class="bg-white rounded-3xl p-3 border border-cream-200 shadow-xs space-y-2.5">
               <div class="flex items-center justify-between px-1">
                 <div class="text-xs font-bold text-cream-700">📍 場所一覧（<span id="map-list-count">${
                   places.length
                 }</span>箇所・タップで記録一覧）</div>
-                <span class="text-[10px] text-cream-400">📁でフォルダ分け</span>
+                <button type="button" id="map-quick-add-folder" class="px-2 py-0.5 rounded-lg bg-cream-100 border border-cream-300 text-[10px] font-bold text-cream-800">📁 フォルダ分け</button>
               </div>
+
+              <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                <button type="button" data-map-folder="all" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
+                  mv.folderId === "all"
+                    ? "bg-[#8BA88E] text-white border-[#8BA88E]"
+                    : "bg-cream-50 text-cream-700 border-cream-200"
+                }">📂 すべて</button>
+                ${placeFoldersStore.folders
+                  .map(
+                    (f) => `
+                  <button type="button" data-map-folder="${
+                    f.id
+                  }" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
+                      mv.folderId === f.id
+                        ? "bg-[#8BA88E] text-white border-[#8BA88E]"
+                        : "bg-cream-50 text-cream-700 border-cream-200"
+                    }">${esc(f.icon)} ${esc(f.name)}</button>
+                `
+                  )
+                  .join("")}
+                ${
+                  placeFoldersStore.folders.length > 0
+                    ? `<button type="button" data-map-folder="unassigned" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
+                        mv.folderId === "unassigned"
+                          ? "bg-[#8BA88E] text-white border-[#8BA88E]"
+                          : "bg-cream-50 text-cream-600 border-cream-200"
+                      }">未分類</button>`
+                    : ""
+                }
+              </div>
+
               <div id="cream-map-place-list" class="max-h-[300px] overflow-y-auto overscroll-contain space-y-1.5 pr-0.5 cell-scroll">
                 ${
                   places.length === 0
@@ -16476,12 +16883,6 @@
 
         bindPlaceListEvents(document.getElementById("cream-map-place-list"));
 
-        container.querySelectorAll("[data-an-tab]").forEach((btn) => {
-          btn.onclick = () => {
-            state.analytics.tab = btn.dataset.anTab;
-            renderApp();
-          };
-        });
         container.querySelectorAll("[data-map-range]").forEach((btn) => {
           btn.onclick = () => {
             state.mapView.range = btn.dataset.mapRange;
@@ -16899,9 +17300,9 @@
       }
 
       // =========================================================================
-
       // 5.9. 写真の追加・保存・閲覧／月間まとめ画像／写真からの文字抽出（無料）
       // =========================================================================
+
       function readImageFileAsDataUrl(file, maxSide = 1280, quality = 0.82) {
         return new Promise((resolve, reject) => {
           if (!file) return reject(new Error("No file"));
@@ -17076,6 +17477,7 @@
       }
 
       function renderPhotoManagerView(container) {
+        if (!container) return;
         if (!state.photoView) {
           state.photoView = {
             month: "",
@@ -17085,7 +17487,7 @@
             catFilter: "all",
             catFilters: [],
             query: "",
-            displayMode: "all", // "all"（全部・日別枠） or "one"（1日1枚）
+            displayMode: "all",
             selectedId: "",
             ocrText: "",
             ocrBusy: false,
@@ -17134,10 +17536,12 @@
           return true;
         };
 
-        const allPhotos = collectAllPhotosWithCategory();
+        const allPhotos =
+          typeof collectAllPhotosWithCategory === "function"
+            ? collectAllPhotosWithCategory()
+            : [];
         const q = (pv.query || "").trim().toLowerCase();
 
-        // 写真タブの絞り込み
         const filtered = allPhotos.filter((p) => {
           if (!isPhotoInRange(p.date || "")) return false;
           if (Array.isArray(pv.catFilters) && pv.catFilters.length > 0) {
@@ -17155,7 +17559,6 @@
           return hay.includes(q);
         });
 
-        // 日付ごとにグループ化
         const byDay = new Map();
         filtered.forEach((ph) => {
           const dKey = ph.date || "日付なし";
@@ -17189,7 +17592,9 @@
                     }
                   : null;
               })()
-            : findRecordByPhotoSrc(selectedPhoto.dataUrl)
+            : typeof findRecordByPhotoSrc === "function"
+            ? findRecordByPhotoSrc(selectedPhoto.dataUrl)
+            : null
           : null;
 
         const filterCats = [
@@ -17206,36 +17611,30 @@
           { id: "other", label: "📸他" },
         ];
 
-        container.innerHTML = `
-            <div class="p-3 pb-14 space-y-3">
-              <div class="grid grid-cols-5 gap-1 bg-cream-200/70 p-1 rounded-2xl">
-                ${[
-                  { id: "all", label: "🌐 全体" },
-                  { id: "health", label: "🩺 健康" },
-                  { id: "money", label: "💰 お金" },
-                  { id: "meal", label: "🍽️ ご飯" },
-                  { id: "walk", label: "🚶 散歩" },
-                  { id: "study", label: "📚 勉強" },
-                  { id: "out", label: "🌤️ 外" },
-                  { id: "home", label: "🏠 家" },
-                  { id: "other", label: "✨ その他" },
-                  { id: "map", label: "🗺️ マップ" },
-                  { id: "photo", label: "📸 写真" },
-                ]
-                  .map(
-                    (t) => `
-                  <button type="button" data-an-tab="${
-                    t.id
-                  }" class="py-1.5 rounded-xl text-[10.5px] font-bold transition ${
-                      state.analytics.tab === t.id
-                        ? "bg-[#C99464] text-white shadow-sm"
-                        : "bg-cream-50 text-cream-700"
-                    }">${t.label}</button>
-                `
-                  )
-                  .join("")}
-              </div>
+        const photoCatsTwoRowHtml = `
+          <div style="display:grid; grid-template-rows:repeat(2, minmax(0, auto)); grid-auto-flow:column; grid-auto-columns:max-content; gap:5px; overflow-x:auto; padding-bottom:4px;" class="no-scrollbar">
+            ${filterCats
+              .map((fc) => {
+                const isAll = fc.id === "all";
+                const active = isAll
+                  ? pv.catFilters.length === 0
+                  : pv.catFilters.includes(fc.id);
+                return `
+                  <button type="button" data-ph-cat="${
+                    fc.id
+                  }" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold whitespace-nowrap border transition ${
+                  active
+                    ? "bg-[#C99464] text-white border-[#C99464]"
+                    : "bg-white text-cream-700 border-cream-200"
+                }">${fc.label}</button>
+                `;
+              })
+              .join("")}
+          </div>
+        `;
 
+        container.innerHTML = `
+            <div class="space-y-3">
               <button id="ph-btn-custom-collage" type="button" class="w-full py-2 rounded-2xl bg-[#8BA88E] text-white text-xs font-bold shadow-sm active:scale-95 transition">🖼️ 期間・カテゴリ別 写真コラージュを開く</button>
 
               <div class="bg-cream-50 rounded-3xl p-3.5 border border-cream-200 shadow-sm space-y-2.5">
@@ -17302,25 +17701,7 @@
                   )}" placeholder="記録名・場所・メモで検索" class="flex-1 min-w-0 px-3 py-1.5 rounded-2xl bg-white border border-cream-200 text-xs" />
                 </div>
 
-                <div class="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
-                  ${filterCats
-                    .map((fc) => {
-                      const isAll = fc.id === "all";
-                      const active = isAll
-                        ? pv.catFilters.length === 0
-                        : pv.catFilters.includes(fc.id);
-                      return `
-                    <button type="button" data-ph-cat="${
-                      fc.id
-                    }" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 border transition ${
-                        active
-                          ? "bg-[#C99464] text-white border-[#C99464]"
-                          : "bg-white text-cream-700 border-cream-200"
-                      }">${fc.label}</button>
-                  `;
-                    })
-                    .join("")}
-                </div>
+                ${photoCatsTwoRowHtml}
 
                 <div class="grid grid-cols-2 gap-1.5">
                   <button id="ph-btn-collage" type="button" class="py-2 px-2 rounded-2xl bg-pastel-butter text-pastel-butterText border border-amber-200 text-xs font-bold active:scale-95 transition">
@@ -17640,13 +18021,6 @@
               </div>
             </div>
           `;
-
-        container.querySelectorAll("[data-an-tab]").forEach((btn) => {
-          btn.onclick = () => {
-            state.analytics.tab = btn.dataset.anTab;
-            renderAnalyticsView(container);
-          };
-        });
 
         container.querySelectorAll("[data-ph-range]").forEach((btn) => {
           btn.onclick = () => {
