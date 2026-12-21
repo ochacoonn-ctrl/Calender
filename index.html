@@ -2360,6 +2360,81 @@
       }
 
       // 配列データを id ベースで消さずに合体（削除済みIDは除外・新しい updatedAt 側を優先）
+
+      function cleanPhotosInData(rawData) {
+        const d = rawData && typeof rawData === "object" ? rawData : {};
+        const arrayKeys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+        ];
+
+        for (const key of arrayKeys) {
+          if (!Array.isArray(d[key])) continue;
+          d[key] = d[key].map((rec) => {
+            if (!rec || typeof rec !== "object") return rec;
+            const dStr = rec.date || "";
+            const rawPh = Array.isArray(rec.photos) ? rec.photos : [];
+            const filtered =
+              typeof filterDeletedPhotos === "function"
+                ? filterDeletedPhotos(rawPh, dStr)
+                : rawPh;
+            const deduped =
+              typeof dedupePhotosArray === "function"
+                ? dedupePhotosArray(filtered, dStr)
+                : filtered;
+            return { ...rec, photos: deduped };
+          });
+        }
+
+        for (const pKey of ["photoLogs", "photos"]) {
+          if (!Array.isArray(d[pKey])) continue;
+          const filtered =
+            typeof filterDeletedPhotos === "function"
+              ? filterDeletedPhotos(d[pKey], "")
+              : d[pKey];
+          d[pKey] =
+            typeof dedupePhotosArray === "function"
+              ? dedupePhotosArray(filtered, "")
+              : filtered;
+        }
+
+        return d;
+      }
+
+      function deletePhotoAndSync(targetPhoto, fallbackDate = "") {
+        const ok = removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate);
+        if (!ok) return false;
+
+        const nowTs = Date.now();
+        for (const key of [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+        ]) {
+          (state.data[key] || []).forEach((rec) => {
+            if (!rec || rec.date !== (fallbackDate || targetPhoto?.date))
+              return;
+            rec.updatedAt = nowTs;
+          });
+        }
+        lastSavedAt = nowTs;
+        saveAppData(state.data);
+
+        if (
+          typeof pushToFirestoreNow === "function" &&
+          fbState?.db &&
+          fbState?.syncId
+        ) {
+          pushToFirestoreNow();
+        }
+        return true;
+      }
+
       function mergeRecordsById(localArr, remoteArr) {
         const deletedSet = getDeletedRecordIds();
         const map = new Map();
@@ -2457,7 +2532,9 @@
             ...(loc.customColorNames || {}),
           },
         };
-        return normalizeLoadedData(stripDeletedFromData(merged));
+        return cleanPhotosInData(
+          normalizeLoadedData(stripDeletedFromData(merged))
+        );
       }
 
       function countTotalEntries(d) {
