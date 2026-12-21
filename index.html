@@ -2361,8 +2361,82 @@
 
       // 配列データを id ベースで消さずに合体（削除済みIDは除外・新しい updatedAt 側を優先）
 
+      function safeCloneJson(val, fallback) {
+        try {
+          return JSON.parse(JSON.stringify(val));
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function safePhotoKey(ph, fallbackDate = "") {
+        if (!ph) return "";
+        if (typeof getPhotoIdentityKey === "function") {
+          const k = getPhotoIdentityKey(ph, fallbackDate);
+          if (k) return String(k);
+        }
+        if (typeof ph === "string") {
+          const s = ph.trim();
+          if (!s) return "";
+          if (/^https?:\/\//i.test(s)) {
+            try {
+              return `url:${new URL(s).pathname}`;
+            } catch (e) {
+              return `url:${s.split("?")[0]}`;
+            }
+          }
+          return s.startsWith("data:")
+            ? `data:${s.slice(0, 80)}:${s.length}`
+            : `str:${s.slice(0, 120)}`;
+        }
+        if (typeof ph === "object") {
+          const src = String(
+            ph.secure_url || ph.url || ph.dataUrl || ph.src || ph.image || ""
+          ).trim();
+          if (/^https?:\/\//i.test(src)) {
+            try {
+              return `url:${new URL(src).pathname}`;
+            } catch (e) {
+              return `url:${src.split("?")[0]}`;
+            }
+          }
+          if (src.startsWith("data:")) {
+            return `data:${src.slice(0, 80)}:${src.length}`;
+          }
+          if (ph.id) return `id:${String(ph.id)}`;
+        }
+        return "";
+      }
+
       function cleanPhotosInData(rawData) {
-        const d = rawData && typeof rawData === "object" ? rawData : {};
+        const base = safeCloneJson(rawData, rawData);
+        const d = base && typeof base === "object" ? base : {};
+        const deletedSet =
+          typeof getDeletedPhotoKeys === "function"
+            ? getDeletedPhotoKeys()
+            : new Set();
+
+        const cleanList = (list, fallbackDate = "") => {
+          if (!Array.isArray(list)) return [];
+          const filtered = list.filter((ph) => {
+            if (!ph) return false;
+            const key = safePhotoKey(ph, fallbackDate);
+            return !key || !deletedSet.has(key);
+          });
+          if (typeof dedupePhotosArray === "function") {
+            const deduped = dedupePhotosArray(filtered, fallbackDate);
+            return Array.isArray(deduped) ? deduped : filtered;
+          }
+          const seen = new Set();
+          return filtered.filter((ph) => {
+            const key = safePhotoKey(ph, fallbackDate);
+            if (!key) return true;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        };
+
         const arrayKeys = [
           "schedules",
           "todos",
@@ -2376,39 +2450,30 @@
           d[key] = d[key].map((rec) => {
             if (!rec || typeof rec !== "object") return rec;
             const dStr = rec.date || "";
-            const rawPh = Array.isArray(rec.photos) ? rec.photos : [];
-            const filtered =
-              typeof filterDeletedPhotos === "function"
-                ? filterDeletedPhotos(rawPh, dStr)
-                : rawPh;
-            const deduped =
-              typeof dedupePhotosArray === "function"
-                ? dedupePhotosArray(filtered, dStr)
-                : filtered;
-            return { ...rec, photos: deduped };
+            return {
+              ...rec,
+              photos: cleanList(rec.photos, dStr),
+            };
           });
         }
 
         for (const pKey of ["photoLogs", "photos"]) {
           if (!Array.isArray(d[pKey])) continue;
-          const filtered =
-            typeof filterDeletedPhotos === "function"
-              ? filterDeletedPhotos(d[pKey], "")
-              : d[pKey];
-          d[pKey] =
-            typeof dedupePhotosArray === "function"
-              ? dedupePhotosArray(filtered, "")
-              : filtered;
+          d[pKey] = cleanList(d[pKey], "");
         }
 
         return d;
       }
 
       function deletePhotoAndSync(targetPhoto, fallbackDate = "") {
+        if (typeof removeDuplicatePhotoEverywhere !== "function") return false;
         const ok = removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate);
         if (!ok) return false;
 
         const nowTs = Date.now();
+        const targetDate = fallbackDate || targetPhoto?.date || "";
+        const targetRecId = targetPhoto?.recId || "";
+
         for (const key of [
           "schedules",
           "todos",
@@ -2417,12 +2482,15 @@
           "activityLogs",
         ]) {
           (state.data[key] || []).forEach((rec) => {
-            if (!rec || rec.date !== (fallbackDate || targetPhoto?.date))
-              return;
-            rec.updatedAt = nowTs;
+            if (!rec || typeof rec !== "object") return;
+            const hit =
+              (targetRecId && rec.id === targetRecId) ||
+              (targetDate && rec.date === targetDate);
+            if (hit) rec.updatedAt = nowTs;
           });
         }
-        lastSavedAt = nowTs;
+        lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
+        state.data = cleanPhotosInData(state.data);
         saveAppData(state.data);
 
         if (
@@ -2436,26 +2504,40 @@
       }
 
       function mergeRecordsById(localArr, remoteArr) {
-        const deletedSet = getDeletedRecordIds();
+        const deletedSet =
+          typeof getDeletedRecordIds === "function"
+            ? getDeletedRecordIds()
+            : new Set();
         const map = new Map();
 
         (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
           if (!item || !item.id || deletedSet.has(String(item.id))) return;
-          map.set(String(item.id), JSON.parse(JSON.stringify(item)));
+          const cloned = safeCloneJson(item, item);
+          if (cloned && typeof cloned === "object") {
+            map.set(String(item.id), cloned);
+          }
         });
 
         (Array.isArray(localArr) ? localArr : []).forEach((item) => {
           if (!item || !item.id || deletedSet.has(String(item.id))) return;
           const key = String(item.id);
           const prev = map.get(key);
+          const cloned = safeCloneJson(item, item);
           if (!prev) {
-            map.set(key, JSON.parse(JSON.stringify(item)));
+            if (cloned && typeof cloned === "object") map.set(key, cloned);
           } else {
             const lTs = Number(item.updatedAt || item.savedAt) || 0;
             const rTs = Number(prev.updatedAt || prev.savedAt) || 0;
-            if (lTs >= rTs) {
-              map.set(key, JSON.parse(JSON.stringify(item)));
-            }
+            const winner = safeCloneJson(
+              lTs >= rTs ? item : prev,
+              lTs >= rTs ? item : prev
+            );
+            winner.photos = mergeRecordPhotosPreserve(
+              item,
+              prev,
+              item.date || prev.date || ""
+            );
+            map.set(key, winner);
           }
         });
 
@@ -2463,13 +2545,40 @@
       }
 
       function mergeAppStateSafely(localData, remoteData) {
-        const loc = normalizeLoadedData(stripDeletedFromData(localData || {}));
-        const rem = normalizeLoadedData(stripDeletedFromData(remoteData || {}));
+        const rawLoc =
+          localData && typeof localData === "object" ? localData : {};
+        const rawRem =
+          remoteData && typeof remoteData === "object" ? remoteData : {};
+
+        const stripLoc =
+          typeof stripDeletedFromData === "function"
+            ? stripDeletedFromData(rawLoc)
+            : rawLoc;
+        const stripRem =
+          typeof stripDeletedFromData === "function"
+            ? stripDeletedFromData(rawRem)
+            : rawRem;
+
+        const loc =
+          typeof normalizeLoadedData === "function"
+            ? normalizeLoadedData(stripLoc)
+            : stripLoc;
+        const rem =
+          typeof normalizeLoadedData === "function"
+            ? normalizeLoadedData(stripRem)
+            : stripRem;
+
+        const deletedSet =
+          typeof getDeletedRecordIds === "function"
+            ? getDeletedRecordIds()
+            : new Set();
 
         const mergeList = (a, b, kind) => {
-          const deletedSet = getDeletedRecordIds();
-          const merged = mergeRecordsByIdAndContent(a, b, kind);
-          return merged.filter((item) => {
+          const merged =
+            typeof mergeRecordsByIdAndContent === "function"
+              ? mergeRecordsByIdAndContent(a, b, kind)
+              : mergeRecordsById(a, b);
+          return (Array.isArray(merged) ? merged : []).filter((item) => {
             if (!item || typeof item !== "object") return false;
             if (item.id && deletedSet.has(String(item.id))) return false;
             return true;
@@ -2532,9 +2641,17 @@
             ...(loc.customColorNames || {}),
           },
         };
-        return cleanPhotosInData(
-          normalizeLoadedData(stripDeletedFromData(merged))
-        );
+
+        const normalized =
+          typeof normalizeLoadedData === "function"
+            ? normalizeLoadedData(
+                typeof stripDeletedFromData === "function"
+                  ? stripDeletedFromData(merged)
+                  : merged
+              )
+            : merged;
+
+        return cleanPhotosInData(normalized);
       }
 
       function countTotalEntries(d) {
@@ -2563,11 +2680,15 @@
             const localTs = Number(lastSavedAt) || 0;
 
             if (remote.data) {
-              const cleanedRemote = stripDeletedFromData(remote.data);
+              const cleanedRemote = cleanPhotosInData(
+                typeof stripDeletedFromData === "function"
+                  ? stripDeletedFromData(remote.data)
+                  : remote.data
+              );
               const localCount = countTotalEntries(state.data);
               const remoteCount = countTotalEntries(cleanedRemote);
 
-              if (remoteTs > localTs || (localCount === 0 && remoteCount > 0)) {
+              if (remoteCount > 0 && (remoteTs > localTs || localCount === 0)) {
                 state.data = mergeAppStateSafely(state.data, cleanedRemote);
                 lastSavedAt = Math.max(remoteTs, localTs || Date.now());
                 try {
@@ -2577,12 +2698,19 @@
                     JSON.stringify({ updatedAt: lastSavedAt })
                   );
                 } catch (e) {}
-                writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
-                fbState.statusText = `同期完了 (${formatSavedTime(
-                  lastSavedAt
-                )})`;
-                renderApp();
-                if (forceNotify) {
+                if (typeof writeToIndexedDB === "function") {
+                  writeToIndexedDB({
+                    data: state.data,
+                    updatedAt: lastSavedAt,
+                  });
+                }
+                fbState.statusText = `同期完了 (${
+                  typeof formatSavedTime === "function"
+                    ? formatSavedTime(lastSavedAt)
+                    : ""
+                })`;
+                if (typeof renderApp === "function") renderApp();
+                if (forceNotify && typeof showToast === "function") {
                   showToast("クラウドのデータを反映しました☁️");
                 }
                 return;
@@ -2591,20 +2719,22 @@
 
             if (localTs >= remoteTs) {
               await pushToFirestoreNow();
-              if (forceNotify) {
+              if (forceNotify && typeof showToast === "function") {
                 showToast("端末のデータをクラウドへ保存しました☁️");
               }
             } else {
-              fbState.statusText = `同期済み (${formatSavedTime(
-                Math.max(localTs, remoteTs)
-              )})`;
-              if (forceNotify) {
+              fbState.statusText = `同期済み (${
+                typeof formatSavedTime === "function"
+                  ? formatSavedTime(Math.max(localTs, remoteTs))
+                  : ""
+              })`;
+              if (forceNotify && typeof showToast === "function") {
                 showToast("最新状態で同期済みです✨");
               }
             }
           } else {
             await pushToFirestoreNow();
-            if (forceNotify) {
+            if (forceNotify && typeof showToast === "function") {
               showToast("クラウドへ初回バックアップを保存しました☁️");
             }
           }
@@ -2613,7 +2743,9 @@
           fbState.statusText = "同期エラー（ルール・通信を確認）";
         } finally {
           fbState.syncing = false;
-          if (state.mainNav === "settings") renderApp();
+          if (state.mainNav === "settings" && typeof renderApp === "function") {
+            renderApp();
+          }
         }
       }
 
@@ -2664,24 +2796,42 @@
         return val;
       }
 
-      // 2. マージ時に「片側が写真空なら、もう一方の写真を消さない」保護
+      // 2. マージ時に「片側が写真空なら、もう一方の写真を消さない」保護＋削除済み除外
       function mergeRecordPhotosPreserve(
         localRec,
         remoteRec,
         fallbackDate = ""
       ) {
         const dStr = fallbackDate || localRec?.date || remoteRec?.date || "";
-        const pickPhotos = (rec) =>
-          filterDeletedPhotos(
-            Array.isArray(rec?.photos) ? rec.photos.filter(Boolean) : [],
-            dStr
-          );
+        const deletedSet =
+          typeof getDeletedPhotoKeys === "function"
+            ? getDeletedPhotoKeys()
+            : new Set();
+
+        const pickPhotos = (rec) => {
+          const raw = Array.isArray(rec?.photos)
+            ? rec.photos.filter(Boolean)
+            : [];
+          const filtered =
+            typeof filterDeletedPhotos === "function"
+              ? filterDeletedPhotos(raw, dStr)
+              : raw.filter((ph) => {
+                  const key = safePhotoKey(ph, dStr);
+                  return !key || !deletedSet.has(key);
+                });
+          return filtered;
+        };
+
         const lPh = pickPhotos(localRec);
         const rPh = pickPhotos(remoteRec);
 
+        if (lPh.length === 0 && rPh.length === 0) return [];
         const combined = [...rPh, ...lPh];
         if (typeof dedupePhotosArray === "function") {
-          return filterDeletedPhotos(dedupePhotosArray(combined, dStr), dStr);
+          const deduped = dedupePhotosArray(combined, dStr);
+          return typeof filterDeletedPhotos === "function"
+            ? filterDeletedPhotos(deduped, dStr)
+            : deduped;
         }
         return combined;
       }
@@ -2689,10 +2839,12 @@
       function removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate = "") {
         if (!targetPhoto || !state?.data) return false;
         const dStr = fallbackDate || targetPhoto.date || "";
-        const targetKey = getPhotoIdentityKey(targetPhoto, dStr);
+        const targetKey = safePhotoKey(targetPhoto, dStr);
         if (!targetKey) return false;
 
-        markPhotoAsDeleted(targetPhoto, dStr);
+        if (typeof markPhotoAsDeleted === "function") {
+          markPhotoAsDeleted(targetPhoto, dStr);
+        }
 
         const arrayKeys = [
           "schedules",
@@ -2710,7 +2862,7 @@
 
           if (key === "photoLogs" || key === "photos") {
             state.data[key] = arr.filter(
-              (p) => getPhotoIdentityKey(p, p?.date || dStr) !== targetKey
+              (p) => safePhotoKey(p, p?.date || dStr) !== targetKey
             );
             continue;
           }
@@ -2718,7 +2870,7 @@
           for (const rec of arr) {
             if (!rec || !Array.isArray(rec.photos)) continue;
             rec.photos = rec.photos.filter(
-              (ph) => getPhotoIdentityKey(ph, rec.date || dStr) !== targetKey
+              (ph) => safePhotoKey(ph, rec.date || dStr) !== targetKey
             );
           }
         }
@@ -2739,43 +2891,15 @@
           }
         }
 
+        state.data = cleanPhotosInData(state.data);
         saveAppData(state.data);
         return true;
       }
 
-      function mergeRecordsById(localArr, remoteArr) {
-        const deletedSet = getDeletedRecordIds();
-        const map = new Map();
-
-        (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
-          if (!item || !item.id || deletedSet.has(String(item.id))) return;
-          map.set(String(item.id), JSON.parse(JSON.stringify(item)));
-        });
-
-        (Array.isArray(localArr) ? localArr : []).forEach((item) => {
-          if (!item || !item.id || deletedSet.has(String(item.id))) return;
-          const key = String(item.id);
-          const prev = map.get(key);
-          if (!prev) {
-            map.set(key, JSON.parse(JSON.stringify(item)));
-          } else {
-            const lTs = Number(item.updatedAt || item.savedAt) || 0;
-            const rTs = Number(prev.updatedAt || prev.savedAt) || 0;
-            const winner =
-              lTs >= rTs
-                ? JSON.parse(JSON.stringify(item))
-                : JSON.parse(JSON.stringify(prev));
-            winner.photos = mergeRecordPhotosPreserve(item, prev);
-            map.set(key, winner);
-          }
-        });
-
-        return Array.from(map.values());
-      }
-
       function sanitizeForFirestore(obj, allowHttpPhotosOnly = true) {
         try {
-          const plain = JSON.parse(JSON.stringify(obj || {}));
+          const cleaned = cleanPhotosInData(obj || {});
+          const plain = safeCloneJson(cleaned, {});
           return allowHttpPhotosOnly
             ? stripInlineDataUrlsForFirestore(plain)
             : plain;
@@ -2790,23 +2914,34 @@
           fbState.syncing = true;
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
 
-          let baseData = stripDeletedFromData(state.data);
+          let baseData = cleanPhotosInData(
+            typeof stripDeletedFromData === "function"
+              ? stripDeletedFromData(state.data)
+              : state.data
+          );
           try {
             const curSnap = await docRef.get();
             if (curSnap.exists && curSnap.data()?.data) {
-              baseData = mergeAppStateSafely(baseData, curSnap.data().data);
+              baseData = cleanPhotosInData(
+                mergeAppStateSafely(baseData, curSnap.data().data)
+              );
             }
           } catch (e) {}
 
           let uploadedData = baseData;
           let photoUploadFailedMsg = "";
-          if (isCloudinaryConfigured()) {
+          if (
+            typeof isCloudinaryConfigured === "function" &&
+            isCloudinaryConfigured() &&
+            typeof uploadAllPhotosInDataToCloudinary === "function"
+          ) {
             try {
               fbState.statusText = "写真をクラウドへ送信中...";
               uploadedData = await uploadAllPhotosInDataToCloudinary(
                 fbState.syncId,
                 baseData
               );
+              uploadedData = cleanPhotosInData(uploadedData);
             } catch (photoErr) {
               console.warn("Cloudinary upload warning:", photoErr);
               photoUploadFailedMsg =
@@ -2816,9 +2951,15 @@
             }
           }
 
-          // 端末内（localStorage / IndexedDB / state.data）には未送信の dataUrl 写真も含めて保持する
-          const localMergedData = normalizeLoadedData(
-            stripDeletedFromData(mergeAppStateSafely(state.data, uploadedData))
+          const mergedLocal = mergeAppStateSafely(state.data, uploadedData);
+          const localMergedData = cleanPhotosInData(
+            typeof normalizeLoadedData === "function"
+              ? normalizeLoadedData(
+                  typeof stripDeletedFromData === "function"
+                    ? stripDeletedFromData(mergedLocal)
+                    : mergedLocal
+                )
+              : mergedLocal
           );
           state.data = localMergedData;
 
@@ -2832,9 +2973,10 @@
               JSON.stringify({ updatedAt: lastSavedAt })
             );
           } catch (e) {}
-          writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
+          if (typeof writeToIndexedDB === "function") {
+            writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
+          }
 
-          // Firestore には Cloudinary 化済みのデータ（data: 除外済み）を送信
           const firestorePayload = sanitizeForFirestore(uploadedData, true);
           await docRef.set({
             data: firestorePayload,
@@ -2847,9 +2989,11 @@
               24
             )})`;
           } else {
-            fbState.statusText = `クラウド保存済み (${formatSavedTime(
-              lastSavedAt
-            )})`;
+            fbState.statusText = `クラウド保存済み (${
+              typeof formatSavedTime === "function"
+                ? formatSavedTime(lastSavedAt)
+                : ""
+            })`;
           }
         } catch (err) {
           console.warn("Firestore push failed:", err);
@@ -2860,7 +3004,9 @@
           fbState.statusText = `クラウド保存保留中${codeOrMsg}`;
         } finally {
           fbState.syncing = false;
-          if (state.mainNav === "settings") renderApp();
+          if (state.mainNav === "settings" && typeof renderApp === "function") {
+            renderApp();
+          }
         }
       }
 
@@ -4012,7 +4158,10 @@
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) return def;
           const parsed = JSON.parse(raw);
-          return normalizeLoadedData(parsed);
+          const normalized = normalizeLoadedData(parsed);
+          return typeof cleanPhotosInData === "function"
+            ? cleanPhotosInData(normalized)
+            : normalized;
         } catch (e) {
           console.error("Data load fallback:", e);
           localStorageAvailable = false;
@@ -4105,7 +4254,6 @@
             ? String(ph.memo || ph.caption || "").trim()
             : "";
 
-        // 1. http(s) URL の場合はパス部分（クエリ除く）を優先キーにする
         if (isHttpPhotoUrl(src)) {
           try {
             const u = new URL(src);
@@ -4115,7 +4263,6 @@
           }
         }
 
-        // 2. data: 画像の場合は、場所やメモがあればそれを補助キーに、なければ先頭と長さで判定
         if (src.startsWith("data:")) {
           return `data:${date}|${src.slice(0, 80)}|${
             src.length
@@ -4128,8 +4275,6 @@
       function dedupePhotosArray(list, fallbackDate = "") {
         if (!Array.isArray(list)) return [];
         const map = new Map();
-
-        // 「同じ日付＋同じ場所＋同じメモ」で http と data: が両方あるときに http を優先するための補助マップ
         const metaKeyToFp = new Map();
 
         for (const ph of list) {
@@ -4155,7 +4300,6 @@
           const hasMeta = Boolean(loc || memo);
           const metaKey = hasMeta ? `meta:${date}|${loc}|${memo}` : "";
 
-          // 同じメモ・場所の既存データがあれば、http(s)側を優先して上書きする
           const targetFp =
             metaKey && metaKeyToFp.has(metaKey) ? metaKeyToFp.get(metaKey) : fp;
 
@@ -4167,7 +4311,6 @@
             const existingIsHttp = isHttpPhotoUrl(
               getPhotoSrcFromEntry(existing)
             );
-            // 既存が data: で、今回が http(s) なら http(s) で上書き（優先）
             if (!existingIsHttp && isHttp) {
               map.set(targetFp, ph);
             }
@@ -4180,7 +4323,8 @@
       function mergeRecordsByIdAndContent(localList, remoteList, kind = "") {
         const a = Array.isArray(localList) ? localList : [];
         const b = Array.isArray(remoteList) ? remoteList : [];
-        const map = new Map();
+        const idMap = new Map();
+        const contentMap = new Map();
 
         const makeContentKey = (rec) => {
           if (!rec || typeof rec !== "object") return "";
@@ -4194,49 +4338,52 @@
           const firstMemo = Array.isArray(rec.memos)
             ? String(rec.memos[0] || "").trim()
             : String(rec.memo || "").trim();
+          if (!date && !title && !total && !firstMemo) return "";
           return `${kind}|${date}|${time}|${title}|${total}|${loc}|${firstMemo}`;
         };
 
         const put = (rec) => {
           if (!rec || typeof rec !== "object") return;
-          const idKey = rec.id ? `id:${rec.id}` : "";
+          const idStr = rec.id ? String(rec.id) : "";
           const contentKey = makeContentKey(rec);
           const existing =
-            (idKey && map.get(idKey)) || (contentKey && map.get(contentKey));
+            (idStr && idMap.get(idStr)) ||
+            (contentKey && contentMap.get(contentKey));
 
-          const normalized = {
-            ...existing,
-            ...rec,
-            photos: dedupePhotosArray(
-              [
-                ...(Array.isArray(existing?.photos) ? existing.photos : []),
-                ...(Array.isArray(rec.photos) ? rec.photos : []),
-              ],
-              rec.date || existing?.date || ""
-            ),
-          };
+          const mergedPhotos =
+            typeof mergeRecordPhotosPreserve === "function"
+              ? mergeRecordPhotosPreserve(
+                  existing || {},
+                  rec,
+                  rec.date || existing?.date || ""
+                )
+              : dedupePhotosArray(
+                  [
+                    ...(Array.isArray(existing?.photos) ? existing.photos : []),
+                    ...(Array.isArray(rec.photos) ? rec.photos : []),
+                  ],
+                  rec.date || existing?.date || ""
+                );
 
           const updatedAtExisting = Number(
-            existing?.updatedAt || existing?.ts || 0
+            existing?.updatedAt || existing?.savedAt || existing?.ts || 0
           );
-          const updatedAtNew = Number(rec?.updatedAt || rec?.ts || 0);
+          const updatedAtNew = Number(
+            rec?.updatedAt || rec?.savedAt || rec?.ts || 0
+          );
           const winner =
             updatedAtNew >= updatedAtExisting
-              ? normalized
-              : {
-                  ...rec,
-                  ...existing,
-                  photos: normalized.photos,
-                };
+              ? { ...existing, ...rec, photos: mergedPhotos }
+              : { ...rec, ...existing, photos: mergedPhotos };
 
-          if (idKey) map.set(idKey, winner);
-          if (contentKey) map.set(contentKey, winner);
+          if (idStr) idMap.set(idStr, winner);
+          if (contentKey) contentMap.set(contentKey, winner);
         };
 
-        a.forEach(put);
         b.forEach(put);
+        a.forEach(put);
 
-        return Array.from(new Set(map.values()));
+        return Array.from(new Set([...idMap.values(), ...contentMap.values()]));
       }
 
       function saveAppData(data) {
@@ -4253,6 +4400,9 @@
 
         if (typeof stripDeletedFromData === "function") {
           normalizedNext = stripDeletedFromData(normalizedNext);
+        }
+        if (typeof cleanPhotosInData === "function") {
+          normalizedNext = cleanPhotosInData(normalizedNext);
         }
 
         const nowTs = Date.now();
@@ -4297,7 +4447,11 @@
               lsRaw = localStorage.getItem(STORAGE_KEY);
             } catch (e) {}
             if (!lsRaw || idbTs > lastSavedAt) {
-              state.data = normalizeLoadedData(idbRecord.data);
+              const normalized = normalizeLoadedData(idbRecord.data);
+              state.data =
+                typeof cleanPhotosInData === "function"
+                  ? cleanPhotosInData(normalized)
+                  : normalized;
               lastSavedAt = idbTs || Date.now();
               try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
