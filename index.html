@@ -2689,7 +2689,12 @@
               const remoteCount = countTotalEntries(cleanedRemote);
 
               if (remoteCount > 0 && (remoteTs > localTs || localCount === 0)) {
-                state.data = mergeAppStateSafely(state.data, cleanedRemote);
+                const merged = mergeAppStateSafely(state.data, cleanedRemote);
+                state.data =
+                  typeof cleanPhotosInData === "function"
+                    ? cleanPhotosInData(merged)
+                    : merged;
+
                 lastSavedAt = Math.max(remoteTs, localTs || Date.now());
                 try {
                   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
@@ -4400,6 +4405,12 @@
 
         if (typeof stripDeletedFromData === "function") {
           normalizedNext = stripDeletedFromData(normalizedNext);
+          if (typeof stripDeletedFromData === "function") {
+            normalizedNext = stripDeletedFromData(normalizedNext);
+          }
+          if (typeof cleanPhotosInData === "function") {
+            normalizedNext = cleanPhotosInData(normalizedNext);
+          }
         }
         if (typeof cleanPhotosInData === "function") {
           normalizedNext = cleanPhotosInData(normalizedNext);
@@ -23191,6 +23202,8 @@
                                 "記録写真"
                             )}</div>
                           </div>
+
+                          <button id="ph-del-selected-photo" type="button" class="px-2.5 py-1 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold shrink-0">🗑 削除</button>
                           <button id="ph-close-detail" type="button" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-700 text-[10.5px] font-bold shrink-0">閉じる</button>
                         </div>
 
@@ -23594,6 +23607,26 @@ ${(() => {
           closeDetBtn.onclick = () => {
             pv.selectedId = "";
             renderPhotoManagerView(container);
+          };
+        }
+
+        const delSelBtn = document.getElementById("ph-del-selected-photo");
+        if (delSelBtn && selectedPhoto) {
+          delSelBtn.onclick = () => {
+            const ok =
+              typeof deletePhotoAndSync === "function"
+                ? deletePhotoAndSync(selectedPhoto, selectedPhoto.date || "")
+                : typeof removeDuplicatePhotoEverywhere === "function"
+                ? removeDuplicatePhotoEverywhere(
+                    selectedPhoto,
+                    selectedPhoto.date || ""
+                  )
+                : false;
+            if (ok) {
+              pv.selectedId = "";
+              renderPhotoManagerView(container);
+              showToast("写真を削除しました🗑");
+            }
           };
         }
 
@@ -26785,8 +26818,13 @@ ${(() => {
               "バックアップの復元",
               "現在の記録をバックアップの内容で上書き復元しますか？",
               () => {
-                state.data = normalizeLoadedData(candidate);
+                const normalized = normalizeLoadedData(candidate);
+                state.data =
+                  typeof cleanPhotosInData === "function"
+                    ? cleanPhotosInData(normalized)
+                    : normalized;
                 saveAppData(state.data);
+
                 showToast("バックアップからデータを復元しました✨");
                 renderApp();
               }
