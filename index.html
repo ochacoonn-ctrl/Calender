@@ -2226,6 +2226,77 @@
 
       const DELETED_IDS_KEY = "creamlife_deleted_ids_v1";
 
+      const DELETED_PHOTO_FPS_KEY = "creamlife_deleted_photo_fps_v1";
+
+      function getPhotoIdentityKey(ph, fallbackDate = "") {
+        if (!ph) return "";
+        const src =
+          typeof getPhotoSrcFromEntry === "function"
+            ? getPhotoSrcFromEntry(ph)
+            : typeof ph === "string"
+            ? ph
+            : String(
+                ph.secure_url ||
+                  ph.url ||
+                  ph.dataUrl ||
+                  ph.src ||
+                  ph.image ||
+                  ""
+              );
+        const cleanSrc = src.trim();
+        if (/^https?:\/\//i.test(cleanSrc)) {
+          try {
+            const u = new URL(cleanSrc);
+            return `url:${u.pathname}`;
+          } catch (e) {
+            return `url:${cleanSrc.split("?")[0]}`;
+          }
+        }
+        if (cleanSrc.startsWith("data:")) {
+          return `data:${cleanSrc.slice(0, 80)}:${cleanSrc.length}`;
+        }
+        const date = String(
+          (typeof ph === "object" && ph.date) || fallbackDate || ""
+        );
+        const memo =
+          typeof ph === "object"
+            ? String(ph.memo || ph.caption || "").trim()
+            : "";
+        return `meta:${date}:${memo}`;
+      }
+
+      function getDeletedPhotoKeys() {
+        try {
+          const raw = localStorage.getItem(DELETED_PHOTO_FPS_KEY);
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr.map(String) : []);
+        } catch (e) {
+          return new Set();
+        }
+      }
+
+      function markPhotoAsDeleted(ph, fallbackDate = "") {
+        const key = getPhotoIdentityKey(ph, fallbackDate);
+        if (!key) return;
+        const set = getDeletedPhotoKeys();
+        set.add(key);
+        try {
+          localStorage.setItem(
+            DELETED_PHOTO_FPS_KEY,
+            JSON.stringify(Array.from(set).slice(-5000))
+          );
+        } catch (e) {}
+      }
+
+      function filterDeletedPhotos(list, fallbackDate = "") {
+        if (!Array.isArray(list)) return [];
+        const deletedKeys = getDeletedPhotoKeys();
+        return list.filter((ph) => {
+          const key = getPhotoIdentityKey(ph, fallbackDate);
+          return !key || !deletedKeys.has(key);
+        });
+      }
+
       function getDeletedRecordIds() {
         try {
           const raw = localStorage.getItem(DELETED_IDS_KEY);
@@ -2319,15 +2390,30 @@
       function mergeAppStateSafely(localData, remoteData) {
         const loc = normalizeLoadedData(stripDeletedFromData(localData || {}));
         const rem = normalizeLoadedData(stripDeletedFromData(remoteData || {}));
+
+        const mergeList = (a, b, kind) => {
+          const deletedSet = getDeletedRecordIds();
+          const merged = mergeRecordsByIdAndContent(a, b, kind);
+          return merged.filter((item) => {
+            if (!item || typeof item !== "object") return false;
+            if (item.id && deletedSet.has(String(item.id))) return false;
+            return true;
+          });
+        };
+
         const merged = {
           ...rem,
           ...loc,
-          schedules: mergeRecordsById(loc.schedules, rem.schedules),
-          todos: mergeRecordsById(loc.todos, rem.todos),
-          healthLogs: mergeRecordsById(loc.healthLogs, rem.healthLogs),
-          moneyLogs: mergeRecordsById(loc.moneyLogs, rem.moneyLogs),
-          activityLogs: mergeRecordsById(loc.activityLogs, rem.activityLogs),
-          photoLogs: mergeRecordsById(loc.photoLogs, rem.photoLogs),
+          schedules: mergeList(loc.schedules, rem.schedules, "schedule"),
+          todos: mergeList(loc.todos, rem.todos, "todo"),
+          healthLogs: mergeList(loc.healthLogs, rem.healthLogs, "health"),
+          moneyLogs: mergeList(loc.moneyLogs, rem.moneyLogs, "money"),
+          activityLogs: mergeList(
+            loc.activityLogs,
+            rem.activityLogs,
+            "activity"
+          ),
+          photoLogs: mergeList(loc.photoLogs, rem.photoLogs, "photo"),
           studySyllabus: mergeRecordsById(loc.studySyllabus, rem.studySyllabus),
           dailyTasks: mergeRecordsById(loc.dailyTasks, rem.dailyTasks),
           dailyTaskLogs: {
@@ -2502,27 +2588,82 @@
       }
 
       // 2. マージ時に「片側が写真空なら、もう一方の写真を消さない」保護
-      function mergeRecordPhotosPreserve(localRec, remoteRec) {
+      function mergeRecordPhotosPreserve(
+        localRec,
+        remoteRec,
+        fallbackDate = ""
+      ) {
+        const dStr = fallbackDate || localRec?.date || remoteRec?.date || "";
         const pickPhotos = (rec) =>
-          Array.isArray(rec?.photos) ? rec.photos.filter(Boolean) : [];
+          filterDeletedPhotos(
+            Array.isArray(rec?.photos) ? rec.photos.filter(Boolean) : [],
+            dStr
+          );
         const lPh = pickPhotos(localRec);
         const rPh = pickPhotos(remoteRec);
-        const mergedPhotos = lPh.length >= rPh.length ? lPh : rPh;
-        if (rPh.length > 0 && lPh.length > 0) {
-          const seen = new Set();
-          const combined = [];
-          [...rPh, ...lPh].forEach((ph) => {
-            const key =
-              typeof ph === "string"
-                ? ph
-                : ph?.url || ph?.secure_url || ph?.dataUrl || ph?.src || "";
-            if (!key || seen.has(key)) return;
-            seen.add(key);
-            combined.push(ph);
-          });
-          return combined;
+
+        const combined = [...rPh, ...lPh];
+        if (typeof dedupePhotosArray === "function") {
+          return filterDeletedPhotos(dedupePhotosArray(combined, dStr), dStr);
         }
-        return mergedPhotos;
+        return combined;
+      }
+
+      function removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate = "") {
+        if (!targetPhoto || !state?.data) return false;
+        const dStr = fallbackDate || targetPhoto.date || "";
+        const targetKey = getPhotoIdentityKey(targetPhoto, dStr);
+        if (!targetKey) return false;
+
+        markPhotoAsDeleted(targetPhoto, dStr);
+
+        const arrayKeys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+          "photoLogs",
+          "photos",
+        ];
+
+        for (const key of arrayKeys) {
+          const arr = state.data[key];
+          if (!Array.isArray(arr)) continue;
+
+          if (key === "photoLogs" || key === "photos") {
+            state.data[key] = arr.filter(
+              (p) => getPhotoIdentityKey(p, p?.date || dStr) !== targetKey
+            );
+            continue;
+          }
+
+          for (const rec of arr) {
+            if (!rec || !Array.isArray(rec.photos)) continue;
+            rec.photos = rec.photos.filter(
+              (ph) => getPhotoIdentityKey(ph, rec.date || dStr) !== targetKey
+            );
+          }
+        }
+
+        const nowTs = Date.now();
+        if (targetPhoto.recId) {
+          for (const key of [
+            "schedules",
+            "todos",
+            "healthLogs",
+            "moneyLogs",
+            "activityLogs",
+          ]) {
+            const rec = (state.data[key] || []).find(
+              (x) => x && x.id === targetPhoto.recId
+            );
+            if (rec) rec.updatedAt = nowTs;
+          }
+        }
+
+        saveAppData(state.data);
+        return true;
       }
 
       function mergeRecordsById(localArr, remoteArr) {
@@ -3856,6 +3997,169 @@
             markRecordAsDeleted(rawId);
           }
         }
+      }
+
+      function isHttpPhotoUrl(src) {
+        return typeof src === "string" && /^https?:\/\//i.test(src.trim());
+      }
+
+      function getPhotoSrcFromEntry(ph) {
+        if (!ph) return "";
+        if (typeof ph === "string") return ph.trim();
+        return String(
+          ph.secure_url || ph.url || ph.dataUrl || ph.src || ph.image || ""
+        ).trim();
+      }
+
+      function getPhotoFingerprint(ph, fallbackDate = "") {
+        if (!ph) return "";
+        const src = getPhotoSrcFromEntry(ph);
+        const date = String(
+          (typeof ph === "object" && ph.date) || fallbackDate || ""
+        );
+        const loc =
+          typeof ph === "object"
+            ? Array.isArray(ph.locations)
+              ? ph.locations.join(",")
+              : String(ph.location || "").trim()
+            : "";
+        const memo =
+          typeof ph === "object"
+            ? String(ph.memo || ph.caption || "").trim()
+            : "";
+
+        // 1. http(s) URL の場合はパス部分（クエリ除く）を優先キーにする
+        if (isHttpPhotoUrl(src)) {
+          try {
+            const u = new URL(src);
+            return `url:${u.pathname}`;
+          } catch (e) {
+            return `url:${src.split("?")[0]}`;
+          }
+        }
+
+        // 2. data: 画像の場合は、場所やメモがあればそれを補助キーに、なければ先頭と長さで判定
+        if (src.startsWith("data:")) {
+          return `data:${date}|${src.slice(0, 80)}|${
+            src.length
+          }|${loc}|${memo}`;
+        }
+
+        return typeof ph === "object" && ph.id ? `id:${ph.id}` : "";
+      }
+
+      function dedupePhotosArray(list, fallbackDate = "") {
+        if (!Array.isArray(list)) return [];
+        const map = new Map();
+
+        // 「同じ日付＋同じ場所＋同じメモ」で http と data: が両方あるときに http を優先するための補助マップ
+        const metaKeyToFp = new Map();
+
+        for (const ph of list) {
+          if (!ph) continue;
+          const src = getPhotoSrcFromEntry(ph);
+          const isHttp = isHttpPhotoUrl(src);
+          const fp = getPhotoFingerprint(ph, fallbackDate);
+          if (!fp) continue;
+
+          const date = String(
+            (typeof ph === "object" && ph.date) || fallbackDate || ""
+          );
+          const loc =
+            typeof ph === "object"
+              ? Array.isArray(ph.locations)
+                ? ph.locations.join(",")
+                : String(ph.location || "").trim()
+              : "";
+          const memo =
+            typeof ph === "object"
+              ? String(ph.memo || ph.caption || "").trim()
+              : "";
+          const hasMeta = Boolean(loc || memo);
+          const metaKey = hasMeta ? `meta:${date}|${loc}|${memo}` : "";
+
+          // 同じメモ・場所の既存データがあれば、http(s)側を優先して上書きする
+          const targetFp =
+            metaKey && metaKeyToFp.has(metaKey) ? metaKeyToFp.get(metaKey) : fp;
+
+          if (!map.has(targetFp)) {
+            map.set(targetFp, ph);
+            if (metaKey) metaKeyToFp.set(metaKey, targetFp);
+          } else {
+            const existing = map.get(targetFp);
+            const existingIsHttp = isHttpPhotoUrl(
+              getPhotoSrcFromEntry(existing)
+            );
+            // 既存が data: で、今回が http(s) なら http(s) で上書き（優先）
+            if (!existingIsHttp && isHttp) {
+              map.set(targetFp, ph);
+            }
+          }
+        }
+
+        return Array.from(map.values());
+      }
+
+      function mergeRecordsByIdAndContent(localList, remoteList, kind = "") {
+        const a = Array.isArray(localList) ? localList : [];
+        const b = Array.isArray(remoteList) ? remoteList : [];
+        const map = new Map();
+
+        const makeContentKey = (rec) => {
+          if (!rec || typeof rec !== "object") return "";
+          const date = String(rec.date || "");
+          const time = String(rec.time || rec.startTime || "");
+          const title = String(rec.title || rec.category || "").trim();
+          const total = rec.total !== undefined ? String(rec.total) : "";
+          const loc = Array.isArray(rec.locations)
+            ? rec.locations.join(",")
+            : String(rec.location || "").trim();
+          const firstMemo = Array.isArray(rec.memos)
+            ? String(rec.memos[0] || "").trim()
+            : String(rec.memo || "").trim();
+          return `${kind}|${date}|${time}|${title}|${total}|${loc}|${firstMemo}`;
+        };
+
+        const put = (rec) => {
+          if (!rec || typeof rec !== "object") return;
+          const idKey = rec.id ? `id:${rec.id}` : "";
+          const contentKey = makeContentKey(rec);
+          const existing =
+            (idKey && map.get(idKey)) || (contentKey && map.get(contentKey));
+
+          const normalized = {
+            ...existing,
+            ...rec,
+            photos: dedupePhotosArray(
+              [
+                ...(Array.isArray(existing?.photos) ? existing.photos : []),
+                ...(Array.isArray(rec.photos) ? rec.photos : []),
+              ],
+              rec.date || existing?.date || ""
+            ),
+          };
+
+          const updatedAtExisting = Number(
+            existing?.updatedAt || existing?.ts || 0
+          );
+          const updatedAtNew = Number(rec?.updatedAt || rec?.ts || 0);
+          const winner =
+            updatedAtNew >= updatedAtExisting
+              ? normalized
+              : {
+                  ...rec,
+                  ...existing,
+                  photos: normalized.photos,
+                };
+
+          if (idKey) map.set(idKey, winner);
+          if (contentKey) map.set(contentKey, winner);
+        };
+
+        a.forEach(put);
+        b.forEach(put);
+
+        return Array.from(new Set(map.values()));
       }
 
       function saveAppData(data) {
