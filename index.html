@@ -1658,6 +1658,20 @@
         touch-action: pan-y;
       }
 
+      /* 1ヶ月・3ヶ月タブ：個別記録のテキストは縦7行相当で制限（写真は制限しない） */
+      #infinite-cal-wrap .cal-card-7lines-sm {
+        max-height: calc(1.3em * 7) !important;
+      }
+      #infinite-cal-wrap .cal-card-7lines {
+        max-height: calc(1.35em * 7) !important;
+      }
+      #infinite-cal-wrap [data-open-day] .cal-photo-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+      }
+
       /* 4日タブ：余白をほぼなくして縦の詰まりを解消 */
       [data-cal-date] .grid-cols-4 > [data-cal-date] {
         padding: 2px !important;
@@ -2031,15 +2045,39 @@
       let isBootSyncDone = false;
 
       // Firebase + Cloudinary 同期状態管理（ユーザーID方式・完全無料構成）
+      // Firebase + Cloudinary 同期状態管理（ユーザーID方式・完全無料構成）
       const fbState = {
         configured: false,
         sdkLoaded: false,
         syncId: localStorage.getItem(SYNC_ID_KEY) || "",
         statusText: "未接続（端末内保存のみ）",
         syncing: false,
+        progress: 0,
+        progressLabel: "",
         db: null,
         saveTimer: null,
       };
+
+      function updateSyncProgress(percent, label) {
+        fbState.progress = Math.max(0, Math.min(100, Math.round(percent)));
+        if (label !== undefined) {
+          fbState.progressLabel = label;
+          fbState.statusText = label;
+        }
+        const statusEl = document.getElementById("fb-status-text");
+        if (statusEl) statusEl.textContent = fbState.statusText;
+        const wrapEl = document.getElementById("fb-progress-wrap");
+        if (wrapEl) {
+          wrapEl.classList.toggle(
+            "hidden",
+            !fbState.syncing && fbState.progress === 0
+          );
+        }
+        const barEl = document.getElementById("fb-progress-bar");
+        if (barEl) barEl.style.width = `${fbState.progress}%`;
+        const pctEl = document.getElementById("fb-progress-pct");
+        if (pctEl) pctEl.textContent = `${fbState.progress}%`;
+      }
 
       function isFirebaseConfigured() {
         return Boolean(
@@ -2446,7 +2484,10 @@
           "photos",
           "studySyllabus",
           "dailyTasks",
+          "watchlistFolders",
+          "bucketPlaces",
         ];
+
         for (const k of arrayKeys) {
           if (Array.isArray(cloned[k])) {
             cloned[k] = stripDeletedFromArray(cloned[k], dSet);
@@ -2675,6 +2716,50 @@
         return Array.from(map.values());
       }
 
+      function mergeStringArraysUnique(localArr, remoteArr) {
+        const out = [];
+        const seen = new Set();
+        [
+          ...(Array.isArray(localArr) ? localArr : []),
+          ...(Array.isArray(remoteArr) ? remoteArr : []),
+        ]
+          .map((x) => String(x || "").trim())
+          .filter(Boolean)
+          .forEach((name) => {
+            if (seen.has(name)) return;
+            seen.add(name);
+            out.push(name);
+          });
+        return out;
+      }
+
+      function mergeTodoWatchFoldersWithTombstones(localData, remoteData) {
+        const locList = Array.isArray(localData?.todoWatchFolders)
+          ? localData.todoWatchFolders
+          : [];
+        const remList = Array.isArray(remoteData?.todoWatchFolders)
+          ? remoteData.todoWatchFolders
+          : [];
+
+        const deletedSet = new Set([
+          ...(Array.isArray(localData?.deletedTodoWatchFolders)
+            ? localData.deletedTodoWatchFolders
+            : []),
+          ...(Array.isArray(remoteData?.deletedTodoWatchFolders)
+            ? remoteData.deletedTodoWatchFolders
+            : []),
+        ]);
+
+        const mergedFolders = mergeStringArraysUnique(locList, remList).filter(
+          (name) => !deletedSet.has(name)
+        );
+
+        return {
+          todoWatchFolders: mergedFolders,
+          deletedTodoWatchFolders: Array.from(deletedSet),
+        };
+      }
+
       function mergeAppStateSafely(localData, remoteData) {
         const rawLoc =
           localData && typeof localData === "object" ? localData : {};
@@ -2716,6 +2801,26 @@
           });
         };
 
+        const mergedFoldersState =
+          typeof mergeTodoWatchFoldersWithTombstones === "function"
+            ? mergeTodoWatchFoldersWithTombstones(loc, rem)
+            : {
+                todoWatchFolders:
+                  typeof mergeStringArraysUnique === "function"
+                    ? mergeStringArraysUnique(
+                        loc.todoWatchFolders,
+                        rem.todoWatchFolders
+                      )
+                    : Array.isArray(loc?.todoWatchFolders)
+                    ? loc.todoWatchFolders
+                    : [],
+                deletedTodoWatchFolders: Array.isArray(
+                  loc?.deletedTodoWatchFolders
+                )
+                  ? loc.deletedTodoWatchFolders
+                  : [],
+              };
+
         const merged = {
           ...rem,
           ...loc,
@@ -2729,8 +2834,14 @@
             "activity"
           ),
           photoLogs: mergeList(loc.photoLogs, rem.photoLogs, "photo"),
+          watchlistFolders: mergeRecordsById(
+            loc.watchlistFolders,
+            rem.watchlistFolders
+          ),
+          bucketPlaces: mergeRecordsById(loc.bucketPlaces, rem.bucketPlaces),
           studySyllabus: mergeRecordsById(loc.studySyllabus, rem.studySyllabus),
           dailyTasks: mergeRecordsById(loc.dailyTasks, rem.dailyTasks),
+
           dailyTaskLogs: {
             ...(rem.dailyTaskLogs || {}),
             ...(loc.dailyTaskLogs || {}),
@@ -2771,6 +2882,8 @@
             ...(rem.customColorNames || {}),
             ...(loc.customColorNames || {}),
           },
+          todoWatchFolders: mergedFoldersState.todoWatchFolders,
+          deletedTodoWatchFolders: mergedFoldersState.deletedTodoWatchFolders,
         };
 
         const normalized =
@@ -2783,6 +2896,111 @@
             : merged;
 
         return cleanPhotosInData(normalized);
+      }
+
+      function mergeStringArraysUnique(localArr, remoteArr) {
+        const out = [];
+        const seen = new Set();
+        [
+          ...(Array.isArray(localArr) ? localArr : []),
+          ...(Array.isArray(remoteArr) ? remoteArr : []),
+        ]
+          .map((x) => String(x || "").trim())
+          .filter(Boolean)
+          .forEach((name) => {
+            if (seen.has(name)) return;
+            seen.add(name);
+            out.push(name);
+          });
+        return out;
+      }
+
+      function ensureTodoWatchFolders() {
+        if (
+          !Array.isArray(state.data.todoWatchFolders) ||
+          state.data.todoWatchFolders.length === 0
+        ) {
+          state.data.todoWatchFolders = ["気になる", "買い物メモ", "あとで"];
+        }
+        return state.data.todoWatchFolders;
+      }
+
+      function addTodoWatchFolder(rawName) {
+        const name = String(rawName || "").trim();
+        if (!name) return showToast("フォルダ名を入力してください", "error");
+        const folders = ensureTodoWatchFolders();
+        if (folders.includes(name)) {
+          return showToast("同じフォルダ名がすでにあります", "error");
+        }
+        folders.push(name);
+        if (Array.isArray(state.data.deletedTodoWatchFolders)) {
+          state.data.deletedTodoWatchFolders =
+            state.data.deletedTodoWatchFolders.filter((x) => x !== name);
+        }
+        saveAppData(state.data);
+        showToast(`フォルダ「${name}」を追加しました📁`);
+        renderApp();
+      }
+
+      function renameTodoWatchFolder(oldName, rawNewName) {
+        const newName = String(rawNewName || "").trim();
+        if (!newName)
+          return showToast("新しいフォルダ名を入力してください", "error");
+        const folders = ensureTodoWatchFolders();
+        const idx = folders.indexOf(oldName);
+        if (idx < 0) return;
+        if (oldName !== newName && folders.includes(newName)) {
+          return showToast("同じフォルダ名がすでにあります", "error");
+        }
+        folders[idx] = newName;
+        (state.data.todos || []).forEach((t) => {
+          if (t && t.watchFolder === oldName) {
+            t.watchFolder = newName;
+            t.updatedAt = Date.now();
+          }
+        });
+        if (state.todoView?.watchFolder === oldName) {
+          state.todoView.watchFolder = newName;
+        }
+        saveAppData(state.data);
+        showToast(`「${oldName}」を「${newName}」に変更しました✏️`);
+        renderApp();
+      }
+
+      function deleteTodoWatchFolder(targetName) {
+        const folders = ensureTodoWatchFolders();
+        if (folders.length <= 1) {
+          return showToast("最低1つはフォルダを残してください", "error");
+        }
+        showConfirmDialog(
+          "フォルダの削除",
+          `「${targetName}」を削除しますか？（中のToDoは「未分類」に移動します）`,
+          () => {
+            state.data.todoWatchFolders = folders.filter(
+              (f) => f !== targetName
+            );
+            const delSet = new Set(
+              Array.isArray(state.data.deletedTodoWatchFolders)
+                ? state.data.deletedTodoWatchFolders
+                : []
+            );
+            delSet.add(targetName);
+            state.data.deletedTodoWatchFolders = Array.from(delSet);
+
+            (state.data.todos || []).forEach((t) => {
+              if (t && t.watchFolder === targetName) {
+                t.watchFolder = "";
+                t.updatedAt = Date.now();
+              }
+            });
+            if (state.todoView?.watchFolder === targetName) {
+              state.todoView.watchFolder = "";
+            }
+            saveAppData(state.data);
+            showToast(`「${targetName}」を削除しました`);
+            renderApp();
+          }
+        );
       }
 
       function countTotalEntries(d) {
@@ -2925,18 +3143,21 @@
         if (fbState.syncing) return;
         try {
           fbState.syncing = true;
-          fbState.statusText = "クラウドから取り込み中...";
+          updateSyncProgress(15, "クラウドから取り込み中...");
           if (state.mainNav === "settings" && typeof renderApp === "function")
             renderApp();
 
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
+          updateSyncProgress(40, "クラウドデータを受信中...");
           const snap = await docRef.get();
           if (!snap.exists || !snap.data()?.data) {
+            updateSyncProgress(0, "クラウドに保存データがありません");
             if (forceNotify)
               showToast("クラウドに保存データがありません", "error");
             return;
           }
 
+          updateSyncProgress(70, "データを整理・反映中...");
           const remote = snap.data() || {};
           const remoteTs = Number(remote.updatedAt) || 0;
           const normalized = normalizeLoadedData(remote.data);
@@ -2946,6 +3167,7 @@
               : normalized;
 
           lastSavedAt = Math.max(remoteTs, Date.now());
+          updateSyncProgress(88, "端末内に保存中...");
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
             localStorage.setItem(
@@ -2957,12 +3179,15 @@
             writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
           }
 
-          fbState.statusText = `取り込み完了 (${formatSavedTime(lastSavedAt)})`;
+          updateSyncProgress(
+            100,
+            `取り込み完了 (${formatSavedTime(lastSavedAt)})`
+          );
           if (typeof renderApp === "function") renderApp();
           if (forceNotify) showToast("クラウドからデータを取り込みました📥");
         } catch (err) {
           console.warn("Firestore pull-only failed:", err);
-          fbState.statusText = "取り込みエラー（通信・ルールを確認）";
+          updateSyncProgress(0, "取り込みエラー（通信・ルールを確認）");
           if (forceNotify) showToast("データ取り込みに失敗しました", "error");
         } finally {
           fbState.syncing = false;
@@ -3158,8 +3383,17 @@
 
       async function pushToFirestoreNow() {
         if (!fbState.db || !fbState.syncId || !navigator.onLine) return;
+        const notifyProgress = (pct, label) => {
+          if (typeof updateSyncProgress === "function") {
+            updateSyncProgress(pct, label);
+          } else {
+            fbState.statusText = label;
+          }
+        };
+
         try {
           fbState.syncing = true;
+          notifyProgress(10, "保存の準備中...");
           const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
 
           let baseData = cleanPhotosInData(
@@ -3168,6 +3402,7 @@
               : state.data
           );
           try {
+            notifyProgress(25, "クラウドの最新状態を確認中...");
             const curSnap = await docRef.get();
             if (curSnap.exists && curSnap.data()?.data) {
               const mergedRemote = mergeAppStateSafely(
@@ -3190,7 +3425,7 @@
             typeof uploadAllPhotosInDataToCloudinary === "function"
           ) {
             try {
-              fbState.statusText = "写真をクラウドへ送信中...";
+              notifyProgress(45, "写真をクラウドへ送信中...");
               uploadedData = await uploadAllPhotosInDataToCloudinary(
                 fbState.syncId,
                 baseData
@@ -3205,6 +3440,7 @@
             }
           }
 
+          notifyProgress(72, "データを結合・端末保存中...");
           const mergedLocal = mergeAppStateSafely(state.data, uploadedData);
           const localMergedData = cleanPhotosInData(
             typeof normalizeLoadedData === "function"
@@ -3239,6 +3475,7 @@
             writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
           }
 
+          notifyProgress(88, "クラウドへ書き込み中...");
           const finalUploadData = cleanPhotosInData(
             typeof stripDeletedFromData === "function"
               ? stripDeletedFromData(uploadedData)
@@ -3251,16 +3488,19 @@
           });
 
           if (photoUploadFailedMsg) {
-            fbState.statusText = `保存済(写真要確認:${photoUploadFailedMsg.slice(
-              0,
-              24
-            )})`;
+            notifyProgress(
+              100,
+              `保存済(写真要確認:${photoUploadFailedMsg.slice(0, 24)})`
+            );
           } else {
-            fbState.statusText = `クラウド保存済み (${
-              typeof formatSavedTime === "function"
-                ? formatSavedTime(lastSavedAt)
-                : ""
-            })`;
+            notifyProgress(
+              100,
+              `クラウド保存済み (${
+                typeof formatSavedTime === "function"
+                  ? formatSavedTime(lastSavedAt)
+                  : ""
+              })`
+            );
           }
         } catch (err) {
           console.warn("Firestore push failed:", err);
@@ -3268,7 +3508,7 @@
             err && (err.code || err.message)
               ? ` (${String(err.code || err.message).slice(0, 36)})`
               : "";
-          fbState.statusText = `クラウド保存保留中${codeOrMsg}`;
+          notifyProgress(0, `クラウド保存保留中${codeOrMsg}`);
         } finally {
           fbState.syncing = false;
           if (state.mainNav === "settings" && typeof renderApp === "function") {
@@ -3506,6 +3746,13 @@
           photoLogs: Array.isArray(parsed.photoLogs)
             ? parsed.photoLogs
             : def.photoLogs,
+          watchlistFolders: Array.isArray(parsed.watchlistFolders)
+            ? parsed.watchlistFolders
+            : [{ id: "wf_default", name: "気になる", parentId: "" }],
+          bucketPlaces: Array.isArray(parsed.bucketPlaces)
+            ? parsed.bucketPlaces
+            : [],
+
           schedules: Array.isArray(parsed.schedules)
             ? parsed.schedules
             : def.schedules,
@@ -4449,7 +4696,10 @@
           "photos",
           "studySyllabus",
           "dailyTasks",
+          "watchlistFolders",
+          "bucketPlaces",
         ];
+
         for (const key of arrayKeys) {
           const arr = Array.isArray(d[key]) ? d[key] : [];
           for (const item of arr) {
@@ -6442,6 +6692,52 @@
       // =========================================================================
       // 0.6. ToDoステータス切替・復習プラン・ピッカー・確認ダイアログ・トースト
       // =========================================================================
+
+      function syncTodoPaymentToAnalytics(todo) {
+        if (!todo) return;
+        if (!Array.isArray(state.data.moneyLogs)) state.data.moneyLogs = [];
+        const key = `todo_pay_${todo.id}`;
+        state.data.moneyLogs = state.data.moneyLogs.filter(
+          (m) => m.todoSourceKey !== key
+        );
+        const rawPay = todo.todoPayment || todo.payment || null;
+        const info =
+          typeof getTodoPaymentInfo === "function"
+            ? getTodoPaymentInfo(todo)
+            : null;
+        const pay = rawPay || info;
+        if (!pay) return;
+
+        const itemsTotal = Array.isArray(pay.items)
+          ? pay.items.reduce((s, it) => s + (Number(it?.amount) || 0), 0)
+          : 0;
+        const amt =
+          itemsTotal > 0 ? itemsTotal : Number(pay.amount ?? pay.total) || 0;
+        const enabled =
+          pay.enabled !== undefined ? Boolean(pay.enabled) : amt > 0;
+        if (!enabled || amt <= 0) return;
+
+        const isDone = Number(todo.status) === 2;
+        const includePrepay = Boolean(pay.includeInPrepayTotal);
+        if (!isDone && !includePrepay) return;
+
+        state.data.moneyLogs.push({
+          id: key,
+          todoSourceKey: key,
+          date: isDone
+            ? todo.completedDate || getTodayStr()
+            : todo.date || getTodayStr(),
+          type: pay.type || "expense",
+          total: amt,
+          category: pay.category || "ToDo支払い",
+          title: todo.title || "ToDo支払い",
+          settled: isDone,
+          includeInPrepayTotal: includePrepay,
+          location: todo.location || "",
+          updatedAt: Date.now(),
+        });
+      }
+
       function cycleTodoStatus(todoId) {
         const target = (state.data.todos || []).find((t) => t.id === todoId);
         if (!target) return;
@@ -6464,36 +6760,7 @@
           showToast(`「${target.title || "ToDo"}」を未着手に戻しました`);
         }
 
-        function syncTodoPaymentToAnalytics(todo) {
-          if (!todo) return;
-          if (!Array.isArray(state.data.moneyLogs)) state.data.moneyLogs = [];
-          const key = `todo_pay_${todo.id}`;
-          state.data.moneyLogs = state.data.moneyLogs.filter(
-            (m) => m.todoSourceKey !== key
-          );
-          const amt = Number(todo.payment?.amount) || 0;
-          if (amt <= 0) return;
-
-          const isDone = Number(todo.status) === 2;
-          const includePrepay = Boolean(todo.payment?.includeInPrepayTotal);
-          if (!isDone && !includePrepay) return;
-
-          state.data.moneyLogs.push({
-            id: key,
-            todoSourceKey: key,
-            date: isDone
-              ? todo.completedDate || getTodayStr()
-              : todo.date || getTodayStr(),
-            type: todo.payment.type || "expense",
-            total: amt,
-            category: todo.payment.category || "ToDo支払い",
-            title: todo.title || "ToDo支払い",
-            settled: isDone,
-            includeInPrepayTotal: includePrepay,
-            location: todo.location || "",
-          });
-        }
-
+        syncTodoPaymentToAnalytics(target);
         saveAppData(state.data);
         renderApp();
       }
@@ -6522,36 +6789,7 @@
           }
         }
 
-        function syncTodoPaymentToAnalytics(todo) {
-          if (!todo) return;
-          if (!Array.isArray(state.data.moneyLogs)) state.data.moneyLogs = [];
-          const key = `todo_pay_${todo.id}`;
-          state.data.moneyLogs = state.data.moneyLogs.filter(
-            (m) => m.todoSourceKey !== key
-          );
-          const amt = Number(todo.payment?.amount) || 0;
-          if (amt <= 0) return;
-
-          const isDone = Number(todo.status) === 2;
-          const includePrepay = Boolean(todo.payment?.includeInPrepayTotal);
-          if (!isDone && !includePrepay) return;
-
-          state.data.moneyLogs.push({
-            id: key,
-            todoSourceKey: key,
-            date: isDone
-              ? todo.completedDate || getTodayStr()
-              : todo.date || getTodayStr(),
-            type: todo.payment.type || "expense",
-            total: amt,
-            category: todo.payment.category || "ToDo支払い",
-            title: todo.title || "ToDo支払い",
-            settled: isDone,
-            includeInPrepayTotal: includePrepay,
-            location: todo.location || "",
-          });
-        }
-
+        syncTodoPaymentToAnalytics(target);
         saveAppData(state.data);
         renderApp();
       }
@@ -7280,12 +7518,30 @@
           clsExtra,
           sourceItem
         ) => {
+          const list =
+            typeof getCombinedPhotosForItem === "function"
+              ? getCombinedPhotosForItem(sourceItem)
+              : [];
+          const validPhotos = (Array.isArray(list) ? list : [])
+            .map((ph) =>
+              typeof ph === "string"
+                ? ph
+                : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || ""
+            )
+            .filter(Boolean);
+          const imgSize = compact ? "w-10 h-10" : "w-12 h-12";
           const photoHtml =
-            typeof renderCardPhotosHtml === "function"
-              ? renderCardPhotosHtml(
-                  sourceItem,
-                  compact ? "w-6 h-6" : "w-8 h-8"
-                )
+            validPhotos.length > 0
+              ? `<div class="cal-photo-list">${validPhotos
+                  .map(
+                    (src, idx) =>
+                      `<img src="${esc(src)}" alt="${esc(
+                        (sourceItem && sourceItem.title) || "写真"
+                      )} ${
+                        idx + 1
+                      }" class="${imgSize} rounded-lg object-cover border border-white/80 bg-white shrink-0" />`
+                  )
+                  .join("")}</div>`
               : "";
           const limitCls = compact ? "cal-card-7lines-sm" : "cal-card-7lines";
           blocks.push(`
@@ -7293,8 +7549,6 @@
                                 <div class="${limitCls} overflow-hidden pr-0.5">
                                   ${htmlInner}
                                 </div>
-                                
-
                                 ${photoHtml}
                               </div>
                             `);
@@ -10119,24 +10373,60 @@
       }
 
       function buildDaySheetPhotoEntriesHtml(rec, dateStr = "") {
-        const rawPhotos = Array.isArray(rec?.photos) ? rec.photos : [];
+        const dStr = dateStr || rec?.date || "";
+        const combined =
+          typeof getCombinedPhotosForItem === "function"
+            ? getCombinedPhotosForItem(rec)
+            : Array.isArray(rec?.photos)
+            ? rec.photos
+            : [];
+        const rawPhotos =
+          typeof filterDeletedPhotos === "function"
+            ? filterDeletedPhotos(combined, dStr)
+            : combined;
         const entries =
           typeof getPhotoMetaEntriesSafe === "function"
-            ? getPhotoMetaEntriesSafe(rec, dateStr || rec?.date || "")
+            ? getPhotoMetaEntriesSafe(rec, dStr)
             : [];
+
+        const getSrc = (val) =>
+          typeof getPhotoSrcFromEntry === "function"
+            ? getPhotoSrcFromEntry(val)
+            : typeof val === "string"
+            ? val.trim()
+            : String(
+                val?.dataUrl || val?.src || val?.url || val?.image || ""
+              ).trim();
+
+        const entryBySrc = new Map();
+        const usedEntries = new Set();
+        entries.forEach((ent) => {
+          const k = getSrc(ent?.dataUrl || ent);
+          if (k && !entryBySrc.has(k)) entryBySrc.set(k, ent);
+        });
+
+        const catMeta =
+          typeof getPhotoCategoryMeta === "function"
+            ? getPhotoCategoryMeta("activity", rec)
+            : { label: "📸 写真", cls: "bg-cream-200 text-cream-800" };
+
         const count = Math.max(rawPhotos.length, entries.length);
         if (count === 0) return "";
 
-        const cards = [];
+        const slides = [];
         for (let i = 0; i < count; i++) {
           const ph = rawPhotos[i];
-          const ent = entries[i] || null;
-          const src =
-            (typeof ph === "string"
-              ? ph
-              : ph?.dataUrl || ph?.src || ph?.url || ph?.image) ||
-            ent?.dataUrl ||
-            "";
+          const src = getSrc(ph);
+          let ent = (src && entryBySrc.get(src)) || null;
+          if (!ent && entries[i] && !usedEntries.has(i)) {
+            ent = entries[i];
+          }
+          if (ent) {
+            const eIdx = entries.indexOf(ent);
+            if (eIdx >= 0) usedEntries.add(eIdx);
+          }
+
+          const finalSrc = src || getSrc(ent?.dataUrl || ent);
           const locs =
             Array.isArray(ent?.locations) && ent.locations.length > 0
               ? ent.locations
@@ -10145,52 +10435,39 @@
               : ph?.location
               ? [ph.location]
               : [];
-          const memo = (ph?.memo ?? ent?.memo ?? "").trim();
+          const memo = String(
+            (typeof ph === "object" && ph?.memo) ?? ent?.memo ?? ""
+          ).trim();
           const moneyHtml =
             ent?.moneyEnabled && Number(ent.total) > 0
               ? `<div class="text-[10.5px] font-bold text-pastel-peachText">💰 ${
                   ent.moneyType === "income" ? "収入" : "支出"
                 } ${formatYen(ent.total)}</div>`
               : "";
+          const texts = memo
+            ? [memo]
+            : Array.isArray(rec?.memos)
+            ? rec.memos.filter(Boolean)
+            : [];
 
-          cards.push(`
-            <div class="p-2.5 rounded-2xl bg-white/90 border border-cream-200 text-cream-800 space-y-1.5">
-              <div class="text-[10px] font-extrabold text-[#A87544]">写真 ${
-                i + 1
-              } / ${count}</div>
-              ${
-                src
-                  ? `<img src="${esc(src)}" alt="写真${
-                      i + 1
-                    }" class="w-full max-h-64 object-contain rounded-xl bg-cream-50 border border-cream-200 block" />`
-                  : ""
-              }
-              ${
-                locs.length > 0
-                  ? `<div class="flex flex-wrap gap-1">${locs
-                      .map(
-                        (loc) =>
-                          `<span data-open-loc="${esc(
-                            loc
-                          )}" class="px-2 py-0.5 rounded-lg bg-cream-100 border border-cream-300 text-[10px] font-bold underline decoration-dotted cursor-pointer">📍 ${esc(
-                            loc
-                          )}</span>`
-                      )
-                      .join("")}</div>`
-                  : ""
-              }
-              ${moneyHtml}
-              ${
-                memo
-                  ? `<div class="text-[11px] bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/80 whitespace-pre-wrap break-words">📝 ${linkifyTextHtml(
-                      memo
-                    )}</div>`
-                  : ""
-              }
-            </div>
-          `);
+          slides.push({
+            src: finalSrc,
+            title: rec?.title || `写真${i + 1}`,
+            catLabel: catMeta.label,
+            catCls: catMeta.cls,
+            locations: locs,
+            moneyHtml,
+            texts,
+          });
         }
-        return `<div class="mt-2 space-y-2">${cards.join("")}</div>`;
+
+        if (typeof renderPagedPhotoCarouselHtml === "function") {
+          return `<div class="mt-2" onclick="event.stopPropagation()">${renderPagedPhotoCarouselHtml(
+            slides,
+            rec?.title || "記録写真"
+          )}</div>`;
+        }
+        return "";
       }
 
       function openDaySheetModal(dateStr) {
@@ -10742,10 +11019,10 @@
             }" class="p-3 rounded-2xl border mb-2 cursor-pointer shadow-sm cell-scroll" style="max-height:680px; overflow-y:auto; background:${
               c.bg
             }; border-color:${c.border}; color:${c.text};">
-            
-            
-            
- 
+
+
+
+
             <div class="flex items-center justify-between">
                                                 <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${
                                                   meta.icon
@@ -10875,7 +11152,7 @@
                                                   dateStr
                                                 )}
 
-                                                
+
 
 
                                               ${
@@ -11631,165 +11908,399 @@
         return true;
       }
 
+      function ensureTodoRoutinesGenerated(daysAhead = 30) {
+        const routines = Array.isArray(state.data?.todoRoutines)
+          ? state.data.todoRoutines
+          : [];
+        if (routines.length === 0) return 0;
+        if (!Array.isArray(state.data.todos)) state.data.todos = [];
+
+        const existingKeys = new Set(
+          state.data.todos
+            .map((t) => String(t?.routineGeneratedKey || ""))
+            .filter(Boolean)
+        );
+        const today = getTodayStr();
+        let added = 0;
+
+        for (let offset = 0; offset <= daysAhead; offset++) {
+          const dStr = addDays(today, offset);
+          const dow = parseDateStr(dStr).getDay();
+
+          routines.forEach((rt) => {
+            if (!rt || rt.active === false) return;
+            const kind = rt.scheduleType || "daily";
+            let match = false;
+            if (kind === "daily") match = true;
+            else if (kind === "weekly") {
+              match = Array.isArray(rt.weekdays) && rt.weekdays.includes(dow);
+            } else if (kind === "range") {
+              match =
+                dStr >= (rt.rangeStart || today) &&
+                dStr <= (rt.rangeEnd || today);
+            }
+            if (!match) return;
+
+            const key = `${rt.id}_${dStr}`;
+            if (existingKeys.has(key)) return;
+            existingKeys.add(key);
+
+            const tpl = rt.todoTemplate || {};
+            state.data.todos.push({
+              ...JSON.parse(JSON.stringify(tpl)),
+              id: uid(),
+              date: dStr,
+              startDate: dStr,
+              endDate: "",
+              status: 0,
+              completedDate: "",
+              completedTime: "",
+              syncCalendar: tpl.syncCalendar !== false,
+              routineId: rt.id,
+              routineGeneratedKey: key,
+            });
+            added++;
+          });
+        }
+
+        if (added > 0) saveAppData(state.data);
+        return added;
+      }
+
       function renderTodoRoutinePanelHtml(area) {
-        const routines = state.data.todoRoutines || [];
+        const routines = Array.isArray(state.data?.todoRoutines)
+          ? state.data.todoRoutines
+          : [];
         const dowLabels = ["日", "月", "火", "水", "木", "金", "土"];
+        const rv = (state.routineView = state.routineView || {
+          kind: "daily",
+          weekdays: [],
+          start: getTodayStr(),
+          end: addDays(getTodayStr(), 14),
+        });
+
         area.innerHTML = `
-                            <div class="bg-cream-50 rounded-3xl p-3.5 border border-cream-200 space-y-3">
-                              <div class="flex items-center justify-between">
-                                <div>
-                                  <div class="text-sm font-bold text-cream-800">🔄 ToDoルーティン</div>
-                                  <div class="text-[10.5px] text-cream-500">毎日・曜日指定・カレンダー期間指定でToDoを作成</div>
-                                </div>
-                                <button id="tv-rt-add-btn" type="button" class="px-3 py-1.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold">＋作成</button>
-                              </div>
+          <div class="bg-cream-50 rounded-3xl p-3.5 border border-cream-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-sm font-bold text-cream-800">🔄 ToDoルーティン</div>
+                <div class="text-[10.5px] text-cream-500">毎日・曜日・期間ボタン以外は普通のToDo追加と同じ入力で作成</div>
+              </div>
+              <button id="tv-rt-add-btn" type="button" class="px-3 py-1.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold shrink-0">＋ToDo入力で作成</button>
+            </div>
 
-                              <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-2.5">
-                                <input id="tv-rt-title" type="text" placeholder="ルーティンToDoのタイトル" class="w-full px-3 py-2 rounded-xl bg-cream-50 border border-cream-200 text-xs font-bold" />
-                                <div class="grid grid-cols-3 gap-1">
-                                  <button type="button" data-tv-rt-kind="daily" class="py-1.5 rounded-xl text-[11px] font-bold bg-[#C99464] text-white">毎日</button>
-                                  <button type="button" data-tv-rt-kind="weekly" class="py-1.5 rounded-xl text-[11px] font-bold bg-cream-100 text-cream-700">曜日指定</button>
-                                  <button type="button" data-tv-rt-kind="range" class="py-1.5 rounded-xl text-[11px] font-bold bg-cream-100 text-cream-700">期間指定</button>
-                                </div>
-                                <div class="flex flex-wrap gap-1">
-                                  ${dowLabels
-                                    .map(
-                                      (lb, idx) =>
-                                        `<button type="button" data-tv-rt-dow="${idx}" class="px-2.5 py-1 rounded-lg bg-cream-100 text-cream-700 text-[11px] font-bold">${lb}</button>`
-                                    )
-                                    .join("")}
-                                </div>
-                                <div class="grid grid-cols-2 gap-1.5">
-                                  <input id="tv-rt-start" type="date" value="${esc(
-                                    getTodayStr()
-                                  )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                  <input id="tv-rt-end" type="date" value="${esc(
-                                    addDays(getTodayStr(), 14)
-                                  )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                </div>
-                              </div>
+            <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-2.5">
+              <div class="grid grid-cols-3 gap-1">
+                ${[
+                  { id: "daily", label: "毎日" },
+                  { id: "weekly", label: "曜日指定" },
+                  { id: "range", label: "期間指定" },
+                ]
+                  .map(
+                    (k) => `
+                  <button type="button" data-tv-rt-kind="${
+                    k.id
+                  }" class="py-1.5 rounded-xl text-[11px] font-bold ${
+                      rv.kind === k.id
+                        ? "bg-[#C99464] text-white"
+                        : "bg-cream-100 text-cream-700"
+                    }">${k.label}</button>
+                `
+                  )
+                  .join("")}
+              </div>
 
-                              <div class="space-y-2">
-                                ${
-                                  routines.length === 0
-                                    ? emptyMiniCard(
-                                        "まだToDoルーティンはありません。"
-                                      )
-                                    : routines
-                                        .map(
-                                          (rt) => `
-                                    <div class="bg-white rounded-2xl p-3 border border-cream-200 flex items-center justify-between gap-2">
-                                      <div class="min-w-0">
-                                        <div class="text-xs font-bold text-cream-800 truncate">${esc(
-                                          rt.title || "ルーティン"
-                                        )}</div>
-                                        <div class="text-[10.5px] text-cream-500">${
-                                          rt.scheduleType === "daily"
-                                            ? "毎日"
-                                            : rt.scheduleType === "range"
-                                            ? `期間：${esc(
-                                                rt.rangeStart
-                                              )}〜${esc(rt.rangeEnd)}`
-                                            : `曜日：${(rt.weekdays || [])
-                                                .map((d) => dowLabels[d])
-                                                .join("・")}`
-                                        }</div>
-                                      </div>
-                                      <div class="flex items-center gap-1 shrink-0">
-                                        <button type="button" data-tv-rt-apply="${
-                                          rt.id
-                                        }" class="px-2.5 py-1.5 rounded-xl bg-[#8BA88E] text-white text-[10.5px] font-bold">適用</button>
-                                        <button type="button" data-tv-rt-del="${
-                                          rt.id
-                                        }" class="px-2 py-1.5 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold">削除</button>
-                                      </div>
-                                    </div>
-                                  `
-                                        )
-                                        .join("")
-                                }
-                              </div>
-                            </div>
-                          `;
+              <div class="flex flex-wrap gap-1">
+                ${dowLabels
+                  .map((lb, idx) => {
+                    const active = (rv.weekdays || []).includes(idx);
+                    return `<button type="button" data-tv-rt-dow="${idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      active
+                        ? "bg-[#8BA88E] text-white"
+                        : "bg-cream-100 text-cream-700"
+                    }">${lb}</button>`;
+                  })
+                  .join("")}
+              </div>
 
-        let draftKind = "daily";
-        const draftDows = new Set([1, 2, 3, 4, 5]);
+              <div class="grid grid-cols-2 gap-1.5">
+                <input id="tv-rt-start" type="date" value="${esc(
+                  rv.start || getTodayStr()
+                )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+                <input id="tv-rt-end" type="date" value="${esc(
+                  rv.end || addDays(getTodayStr(), 14)
+                )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              ${
+                routines.length === 0
+                  ? emptyMiniCard("まだToDoルーティンはありません。")
+                  : routines
+                      .map(
+                        (rt) => `
+                  <div class="bg-white rounded-2xl p-3 border border-cream-200 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-cream-800 truncate">${linkifyTextHtml(
+                        rt.title || "ルーティン"
+                      )}</div>
+                      <div class="text-[10.5px] text-cream-500">${
+                        rt.scheduleType === "daily"
+                          ? "毎日"
+                          : rt.scheduleType === "range"
+                          ? `期間：${esc(rt.rangeStart)}〜${esc(rt.rangeEnd)}`
+                          : `曜日：${(rt.weekdays || [])
+                              .map((d) => dowLabels[d])
+                              .join("・")}`
+                      }</div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" data-tv-rt-edit="${
+                        rt.id
+                      }" class="px-2 py-1.5 rounded-xl bg-cream-200 text-cream-800 text-[10.5px] font-bold shrink-0">編集</button>
+                      <button type="button" data-tv-rt-del="${
+                        rt.id
+                      }" class="px-2 py-1.5 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold shrink-0">削除</button>
+                    </div>
+                  </div>
+                `
+                      )
+                      .join("")
+              }
+            </div>
+          </div>
+          
+          
+          `;
+
         area.querySelectorAll("[data-tv-rt-kind]").forEach((btn) => {
           btn.onclick = () => {
-            draftKind = btn.dataset.tvRtKind;
-            area.querySelectorAll("[data-tv-rt-kind]").forEach((b) => {
-              const on = b.dataset.tvRtKind === draftKind;
-              b.className = `py-1.5 rounded-xl text-[11px] font-bold ${
-                on ? "bg-[#C99464] text-white" : "bg-cream-100 text-cream-700"
-              }`;
-            });
+            rv.kind = btn.dataset.tvRtKind;
+            renderTodoRoutinePanelHtml(area);
           };
         });
         area.querySelectorAll("[data-tv-rt-dow]").forEach((btn) => {
           btn.onclick = () => {
+            rv.kind = "weekly";
             const d = Number(btn.dataset.tvRtDow);
-            if (draftDows.has(d)) draftDows.delete(d);
-            else draftDows.add(d);
-            btn.classList.toggle("bg-[#8BA88E]", draftDows.has(d));
-            btn.classList.toggle("text-white", draftDows.has(d));
+            const set = new Set(rv.weekdays || []);
+            if (set.has(d)) set.delete(d);
+            else set.add(d);
+            rv.weekdays = Array.from(set).sort();
+            renderTodoRoutinePanelHtml(area);
           };
         });
-        const addRtBtn = document.getElementById("tv-rt-add-btn");
-        if (addRtBtn) {
-          addRtBtn.onclick = () => {
-            const title = (
-              document.getElementById("tv-rt-title")?.value || ""
-            ).trim();
-            if (!title)
-              return showToast("ルーティン名を入力してください", "error");
-            const start =
-              document.getElementById("tv-rt-start")?.value || getTodayStr();
-            const end = document.getElementById("tv-rt-end")?.value || start;
-            state.data.todoRoutines.push({
-              id: uid(),
-              title,
-              scheduleType: draftKind,
-              weekdays: Array.from(draftDows).sort(),
+        const sInp = document.getElementById("tv-rt-start");
+        const eInp = document.getElementById("tv-rt-end");
+        if (sInp) {
+          sInp.onchange = () => (rv.start = sInp.value || getTodayStr());
+        }
+        if (eInp) {
+          eInp.onchange = () => (rv.end = eInp.value || rv.start);
+        }
+
+        const addBtn = document.getElementById("tv-rt-add-btn");
+        if (addBtn) {
+          addBtn.onclick = () => {
+            const start = sInp?.value || rv.start || getTodayStr();
+            const end = eInp?.value || rv.end || start;
+            const weekdays = [...(rv.weekdays || [])].sort();
+            if (rv.kind === "weekly" && weekdays.length === 0) {
+              return showToast("曜日を1つ以上選んでください", "error");
+            }
+            startRoutineTodoEntry({
+              scheduleType: rv.kind || "daily",
+              weekdays,
               rangeStart: start,
               rangeEnd: end,
             });
-            saveAppData(state.data);
-            showToast("ToDoルーティンを作成しました🔄");
-            renderTodoListOnly(area.closest("#main-content") || area);
           };
         }
-        area.querySelectorAll("[data-tv-rt-apply]").forEach((btn) => {
-          btn.onclick = () => {
-            const rt = state.data.todoRoutines.find(
-              (x) => x.id === btn.dataset.tvRtApply
-            );
-            if (!rt) return;
-            const today = getTodayStr();
-            state.data.todos.unshift({
-              id: uid(),
-              title: rt.title,
-              date: today,
-              startDate: rt.scheduleType === "range" ? rt.rangeStart : today,
-              endDate: rt.scheduleType === "range" ? rt.rangeEnd : today,
-              category: "ルーティン",
-              categories: ["ルーティン"],
-              status: 0,
-              syncCalendar: true,
-              routineId: rt.id,
-            });
-            saveAppData(state.data);
-            showToast("今日のToDoに追加しました✅");
-          };
-        });
+
         area.querySelectorAll("[data-tv-rt-del]").forEach((btn) => {
           btn.onclick = () => {
-            state.data.todoRoutines = state.data.todoRoutines.filter(
+            state.data.todoRoutines = (state.data.todoRoutines || []).filter(
               (x) => x.id !== btn.dataset.tvRtDel
             );
             saveAppData(state.data);
-            renderTodoListOnly(area.closest("#main-content") || area);
+            renderTodoRoutinePanelHtml(area);
           };
         });
+
+        area.querySelectorAll("[data-tv-rt-edit]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            openTodoRoutineEditModal(btn.dataset.tvRtEdit, area);
+          };
+        });
+      }
+
+      function openTodoRoutineEditModal(routineId, area) {
+        const routines = Array.isArray(state.data?.todoRoutines)
+          ? state.data.todoRoutines
+          : [];
+        const rt = routines.find((x) => x && x.id === routineId);
+        if (!rt) return;
+
+        const root = document.getElementById("modal-root");
+        if (!root) return;
+        const dowLabels = ["日", "月", "火", "水", "木", "金", "土"];
+
+        let kind = rt.scheduleType || "daily";
+        let weekdays = Array.isArray(rt.weekdays) ? [...rt.weekdays] : [];
+        let start = rt.rangeStart || getTodayStr();
+        let end = rt.rangeEnd || addDays(getTodayStr(), 14);
+        let active = rt.active !== false;
+        const tpl = rt.todoTemplate || {};
+
+        const draw = () => {
+          root.innerHTML = `
+            <div class="bg-cream-50 w-full max-w-[400px] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl space-y-2.5">
+              <div class="flex items-center justify-between border-b border-cream-200 pb-2">
+                <h3 class="text-sm font-bold text-cream-800">🔄 ToDoルーティンを編集</h3>
+                <button id="rte-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 text-cream-700 font-bold">✕</button>
+              </div>
+
+              <input id="rte-title" type="text" value="${esc(
+                rt.title || ""
+              )}" placeholder="ルーティン名" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
+
+              <div class="grid grid-cols-3 gap-1">
+                ${[
+                  { id: "daily", label: "毎日" },
+                  { id: "weekly", label: "曜日指定" },
+                  { id: "range", label: "期間指定" },
+                ]
+                  .map(
+                    (k) => `
+                  <button type="button" data-rte-kind="${
+                    k.id
+                  }" class="py-1.5 rounded-xl text-[11px] font-bold ${
+                      kind === k.id
+                        ? "bg-[#C99464] text-white"
+                        : "bg-white text-cream-700 border border-cream-200"
+                    }">${k.label}</button>
+                `
+                  )
+                  .join("")}
+              </div>
+
+              <div class="flex flex-wrap gap-1">
+                ${dowLabels
+                  .map((lb, idx) => {
+                    const on = weekdays.includes(idx);
+                    return `<button type="button" data-rte-dow="${idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      on
+                        ? "bg-[#8BA88E] text-white"
+                        : "bg-white text-cream-700 border border-cream-200"
+                    }">${lb}</button>`;
+                  })
+                  .join("")}
+              </div>
+
+              <div class="grid grid-cols-2 gap-1.5">
+                <input id="rte-start" type="date" value="${esc(
+                  start
+                )}" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                <input id="rte-end" type="date" value="${esc(
+                  end
+                )}" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              </div>
+
+              <input id="rte-loc" type="text" value="${esc(
+                tpl.location || ""
+              )}" placeholder="場所（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              <textarea id="rte-memo" rows="2" placeholder="メモ（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs resize-none">${esc(
+                Array.isArray(tpl.memos) ? tpl.memos.join("\n") : ""
+              )}</textarea>
+
+              <label class="flex items-center gap-2 text-xs font-bold text-cream-800">
+                <input id="rte-active" type="checkbox" ${
+                  active ? "checked" : ""
+                } class="w-4 h-4 accent-[#8BA88E]" />
+                <span>自動生成を有効にする</span>
+              </label>
+
+              <button id="rte-save" type="button" class="w-full py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold">変更を保存</button>
+            </div>
+          `;
+
+          const syncLocal = () => {
+            start = document.getElementById("rte-start")?.value || start;
+            end = document.getElementById("rte-end")?.value || end;
+            active = Boolean(document.getElementById("rte-active")?.checked);
+          };
+
+          document.getElementById("rte-close").onclick = closeModal;
+          root.querySelectorAll("[data-rte-kind]").forEach((btn) => {
+            btn.onclick = () => {
+              syncLocal();
+              kind = btn.dataset.rteKind;
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-rte-dow]").forEach((btn) => {
+            btn.onclick = () => {
+              syncLocal();
+              kind = "weekly";
+              const d = Number(btn.dataset.rteDow);
+              const set = new Set(weekdays);
+              if (set.has(d)) set.delete(d);
+              else set.add(d);
+              weekdays = Array.from(set).sort();
+              draw();
+            };
+          });
+
+          document.getElementById("rte-save").onclick = () => {
+            syncLocal();
+            const title = (
+              document.getElementById("rte-title")?.value || ""
+            ).trim();
+            if (!title)
+              return showToast("ルーティン名を入力してください", "error");
+            const loc = (
+              document.getElementById("rte-loc")?.value || ""
+            ).trim();
+            const memoRaw = document.getElementById("rte-memo")?.value || "";
+            const memos = memoRaw
+              .split(/\r?\n/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+
+            rt.title = title;
+            rt.scheduleType = kind;
+            rt.weekdays = weekdays;
+            rt.rangeStart = start;
+            rt.rangeEnd = end;
+            rt.active = active;
+            rt.todoTemplate = {
+              ...tpl,
+              title,
+              location: loc,
+              locations: loc ? [loc] : [],
+              memos,
+            };
+            rt.updatedAt = Date.now();
+
+            if (typeof ensureTodoRoutinesGenerated === "function") {
+              ensureTodoRoutinesGenerated(30);
+            }
+            saveAppData(state.data);
+            closeModal();
+            if (area) renderTodoRoutinePanelHtml(area);
+            else renderApp();
+            showToast("ルーティンを更新しました🔄");
+          };
+        };
+
+        root.onclick = (e) => {
+          if (e.target === root) closeModal();
+        };
+        root.classList.remove("hidden");
+        root.classList.add("flex");
+        draw();
       }
 
       function buildTodoWatchlistSectionsHtml(list) {
@@ -11845,6 +12356,208 @@
                               `;
           })
           .join("");
+      }
+
+      function buildWatchlistOnlyPanelHtml(viewState) {
+        ensureOfflineFeatureData();
+        const ws = viewState || (state.watchlistView = {});
+        const folders = state.data.watchlistFolders;
+        const activeFolderId = ws.folderId || "all";
+        const subMode = ws.subMode || "folder"; // "folder" | "location"
+        const q = String(ws.query || "")
+          .trim()
+          .toLowerCase();
+
+        const allowedIds =
+          activeFolderId !== "all" && activeFolderId !== "unassigned"
+            ? getWatchlistDescendantIds(activeFolderId)
+            : null;
+
+        const items = (state.data.bucketPlaces || []).filter((bp) => {
+          if (!bp) return false;
+          if (activeFolderId === "unassigned" && bp.folderId) return false;
+          if (allowedIds && !allowedIds.has(bp.folderId || "wf_default")) {
+            return false;
+          }
+          if (!q) return true;
+          const hay = [bp.name, bp.area, bp.category, bp.memo]
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+
+        const folderChips = [
+          { id: "all", label: "すべて" },
+          ...folders.map((f) => ({
+            id: f.id,
+            label: getWatchlistFolderPath(f.id),
+          })),
+          { id: "unassigned", label: "未分類" },
+        ];
+
+        const renderCard = (bp) => `
+          <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-cream-800">${
+                  bp.visited ? "✅ " : "📌 "
+                }${linkifyTextHtml(bp.name || "")}</div>
+                <div class="text-[10px] text-cream-500 flex flex-wrap gap-1.5 mt-0.5">
+                  <span>📁 ${esc(
+                    getWatchlistFolderPath(bp.folderId || "wf_default") ||
+                      "未分類"
+                  )}</span>
+                  ${
+                    bp.area
+                      ? `<span data-open-loc="${esc(
+                          bp.area
+                        )}" class="underline decoration-dotted text-[#A87544] font-bold cursor-pointer">📍${esc(
+                          bp.area
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+                ${
+                  bp.memo
+                    ? `<div class="text-[11px] text-cream-600 mt-1 break-words">${linkifyTextHtml(
+                        bp.memo
+                      )}</div>`
+                    : ""
+                }
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 pt-1">
+  <button type="button" data-wf-went="${esc(
+    bp.id
+  )}" class="flex-1 py-1.5 rounded-xl bg-[#6B8E73] text-white text-[11px] font-bold">🚶 行った（活動へ）</button>
+  <button type="button" data-wf-edit="${esc(
+    bp.id
+  )}" class="px-2.5 py-1.5 rounded-xl bg-cream-200 text-cream-800 text-[11px] font-bold">編集</button>
+  <button type="button" data-wf-del="${esc(
+    bp.id
+  )}" class="px-2.5 py-1.5 rounded-xl bg-pastel-rose text-pastel-roseText text-[11px] font-bold">削除</button>
+</div>
+
+
+</div>
+        `;
+
+        const listHtml =
+          subMode === "location"
+            ? (() => {
+                const map = new Map();
+                items.forEach((bp) => {
+                  const loc = String(bp.area || "").trim() || "（場所なし）";
+                  if (!map.has(loc)) map.set(loc, []);
+                  map.get(loc).push(bp);
+                });
+                return Array.from(map.entries())
+                  .map(
+                    ([loc, arr]) => `
+                    <div class="bg-cream-50 rounded-2xl p-2.5 border border-cream-200 space-y-1.5">
+                      <div class="flex items-center justify-between text-xs font-bold text-cream-800">
+                        <span data-open-loc="${esc(
+                          loc
+                        )}" class="underline decoration-dotted cursor-pointer">📍 ${esc(
+                      loc
+                    )}</span>
+                        <span class="text-[10px] text-[#A87544]">${
+                          arr.length
+                        }件</span>
+                      </div>
+                      ${arr.map(renderCard).join("")}
+                    </div>
+                  `
+                  )
+                  .join("");
+              })()
+            : items.map(renderCard).join("");
+
+        return `
+          <div class="bg-cream-50 rounded-3xl p-3.5 border-2 border-[#C99464]/60 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-extrabold text-cream-800">✨ 気になるフォルダ専用（他ToDoと分離・マップ連携）</div>
+              <div class="flex gap-1">
+                <button type="button" data-wf-submode="folder" class="px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                  subMode === "folder"
+                    ? "bg-[#C99464] text-white border-[#C99464]"
+                    : "bg-white text-cream-700 border-cream-200"
+                }">フォルダ別</button>
+                <button type="button" data-wf-submode="location" class="px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                  subMode === "location"
+                    ? "bg-[#C99464] text-white border-[#C99464]"
+                    : "bg-white text-cream-700 border-cream-200"
+                }">📍場所別</button>
+              </div>
+            </div>
+
+            <div class="flex gap-1.5">
+              <input id="wf-search-input" type="text" value="${esc(
+                ws.query || ""
+              )}" placeholder="気になるフォルダ内を検索" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              <button type="button" id="wf-open-map-bucket" class="px-2.5 py-1.5 rounded-xl bg-pastel-butter text-pastel-butterText border border-amber-200 text-[10.5px] font-bold shrink-0">🗺️マップ連携</button>
+            </div>
+
+            <div class="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
+              ${folderChips
+                .map(
+                  (fc) => `
+                <button type="button" data-wf-folder="${esc(
+                  fc.id
+                )}" class="px-2.5 py-1 rounded-full text-[10px] font-bold border shrink-0 ${
+                    activeFolderId === fc.id
+                      ? "bg-[#8BA88E] text-white border-[#8BA88E]"
+                      : "bg-white text-cream-700 border-cream-200"
+                  }">📁 ${esc(fc.label)}</button>
+              `
+                )
+                .join("")}
+            </div>
+
+            <div class="bg-white rounded-2xl p-2.5 border border-cream-200 space-y-2">
+              <div class="text-[11px] font-bold text-cream-700">＋ 気になるフォルダのみに追加（他ToDoには入りません）</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <input id="wf-add-name" type="text" placeholder="タイトル・場所名" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+                <input id="wf-add-area" type="text" placeholder="場所（タップで一覧）" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+              </div>
+              <div class="flex gap-1.5">
+                <select id="wf-add-folder" class="flex-1 min-w-0 px-2 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-[11px] font-bold">
+                  ${folders
+                    .map(
+                      (f) =>
+                        `<option value="${esc(f.id)}" ${
+                          activeFolderId === f.id ? "selected" : ""
+                        }>📁 ${esc(getWatchlistFolderPath(f.id))}</option>`
+                    )
+                    .join("")}
+                </select>
+                <button type="button" id="wf-add-btn" class="px-3 py-1.5 rounded-xl bg-[#C99464] text-white text-xs font-bold shrink-0">追加</button>
+              </div>
+              <div class="flex gap-1.5 pt-1 border-t border-cream-100">
+                <input id="wf-new-folder-name" type="text" placeholder="サブフォルダ名" class="flex-1 min-w-0 px-2.5 py-1 rounded-xl bg-cream-50 border border-cream-200 text-[11px]" />
+                <select id="wf-new-folder-parent" class="px-2 py-1 rounded-xl bg-cream-50 border border-cream-200 text-[10.5px]">
+                  <option value="">親なし</option>
+                  ${folders
+                    .map(
+                      (f) =>
+                        `<option value="${esc(f.id)}">${esc(
+                          getWatchlistFolderPath(f.id)
+                        )}</option>`
+                    )
+                    .join("")}
+                </select>
+                <button type="button" id="wf-new-folder-btn" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-800 text-[10.5px] font-bold shrink-0">📁作成</button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              ${
+                listHtml ||
+                emptyMiniCard("この気になるフォルダに項目はありません")
+              }
+            </div>
+          </div>
+        `;
       }
 
       function matchesTodoWatchlistQuery(todo, rawQuery) {
@@ -12095,7 +12808,113 @@
         }
 
         if (isWatchlistMode) {
-          html = buildTodoWatchlistSectionsHtml(filtered);
+          const folders = ensureTodoWatchFolders();
+          const activeFolder = tv.watchFolder || "";
+          const mgrOpen = Boolean(tv.watchFolderMgrOpen);
+          const watchItems = filtered.filter(
+            (t) => !activeFolder || (t.watchFolder || "") === activeFolder
+          );
+
+          const folderMgrHtml = `
+            <div class="bg-cream-50 rounded-3xl p-3 border-2 border-[#C99464]/60 space-y-2.5 mb-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" id="twf-toggle-mgr" class="text-xs font-extrabold text-cream-800 flex items-center gap-1">
+                  <span>📁 気になるフォルダ管理</span>
+                  <span class="text-[10px] text-cream-500">${
+                    mgrOpen ? "▲ 閉じる" : "▼ 追加・編集"
+                  }</span>
+                </button>
+                <button type="button" data-twf-filter="" class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  activeFolder === ""
+                    ? "bg-[#C99464] text-white border-[#C99464]"
+                    : "bg-white text-cream-700 border-cream-200"
+                }">すべて</button>
+              </div>
+              ${
+                !mgrOpen
+                  ? ""
+                  : `
+                <div class="flex gap-1.5">
+                  <input id="twf-new-name" type="text" placeholder="新しいフォルダ名" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                  <button id="twf-add-btn" type="button" class="px-3 py-1.5 rounded-xl bg-[#8BA88E] text-white text-xs font-bold shrink-0">＋追加</button>
+                </div>
+                <div class="space-y-1.5">
+                  ${folders
+                    .map(
+                      (fn) => `
+                    <div class="flex items-center justify-between gap-1.5 bg-white rounded-xl px-2.5 py-1.5 border border-cream-200">
+                      <button type="button" data-twf-filter="${esc(
+                        fn
+                      )}" class="flex-1 min-w-0 text-left text-xs font-bold truncate ${
+                        activeFolder === fn
+                          ? "text-[#A87544]"
+                          : "text-cream-800"
+                      }">📁 ${esc(fn)}</button>
+                      <button type="button" data-twf-edit="${esc(
+                        fn
+                      )}" class="px-2 py-0.5 rounded-lg bg-cream-200 text-cream-800 text-[10px] font-bold shrink-0">編集</button>
+                      <button type="button" data-twf-del="${esc(
+                        fn
+                      )}" class="px-2 py-0.5 rounded-lg bg-pastel-rose text-pastel-roseText text-[10px] font-bold shrink-0">削除</button>
+                    </div>
+                  `
+                    )
+                    .join("")}
+                </div>
+              `
+              }
+            </div>
+          `;
+
+          const ws = (state.watchlistView = state.watchlistView || {});
+          area.innerHTML =
+            folderMgrHtml +
+            buildTodoWatchlistSectionsHtml(watchItems) +
+            `<div class="mt-3">${buildWatchlistOnlyPanelHtml(ws)}</div>`;
+
+          const toggleMgrBtn = document.getElementById("twf-toggle-mgr");
+          if (toggleMgrBtn) {
+            toggleMgrBtn.onclick = () => {
+              state.todoView.watchFolderMgrOpen = !Boolean(
+                state.todoView.watchFolderMgrOpen
+              );
+              renderTodoListOnly(container);
+            };
+          }
+
+          const addBtn = document.getElementById("twf-add-btn");
+          if (addBtn) {
+            addBtn.onclick = () => {
+              const inp = document.getElementById("twf-new-name");
+              addTodoWatchFolder(inp ? inp.value : "");
+            };
+          }
+          area.querySelectorAll("[data-twf-filter]").forEach((btn) => {
+            btn.onclick = () => {
+              state.todoView.watchFolder = btn.dataset.twfFilter || "";
+              renderTodoListOnly(container);
+            };
+          });
+          area.querySelectorAll("[data-twf-edit]").forEach((btn) => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const oldName = btn.dataset.twfEdit;
+              const nextName = window.prompt(
+                "新しいフォルダ名を入力してください",
+                oldName
+              );
+              if (nextName !== null) renameTodoWatchFolder(oldName, nextName);
+            };
+          });
+          area.querySelectorAll("[data-twf-del]").forEach((btn) => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              deleteTodoWatchFolder(btn.dataset.twfDel);
+            };
+          });
+
+          bindWatchlistOnlyEvents(area, container);
+          return;
         }
 
         area.innerHTML = html;
@@ -12181,6 +13000,113 @@
               );
               renderApp();
             }
+          };
+        });
+      }
+
+      function startRoutineTodoEntry(meta) {
+        if (typeof ensureOfflineFeatureData === "function") {
+          ensureOfflineFeatureData();
+        }
+        const startDate = meta?.rangeStart || getTodayStr();
+        state._pendingRoutineTemplateDraft = {
+          scheduleType: meta?.scheduleType || "daily",
+          weekdays: Array.isArray(meta?.weekdays) ? [...meta.weekdays] : [],
+          rangeStart: startDate,
+          rangeEnd: meta?.rangeEnd || addDays(startDate, 14),
+        };
+        openEntryModal("todo", null, startDate);
+      }
+
+      function startWatchlistTodoEntry(folderId) {
+        ensureOfflineFeatureData();
+        state._pendingWatchlistOnlyDraft = {
+          folderId: folderId || "wf_default",
+        };
+        openEntryModal("todo", null, getTodayStr());
+      }
+
+      function bindWatchlistOnlyEvents(area, container) {
+        const ws = state.watchlistView || (state.watchlistView = {});
+        area.querySelectorAll("[data-wf-submode]").forEach((btn) => {
+          btn.onclick = () => {
+            ws.subMode = btn.dataset.wfSubmode;
+            renderTodoListOnly(container);
+          };
+        });
+        area.querySelectorAll("[data-wf-folder]").forEach((btn) => {
+          btn.onclick = () => {
+            ws.folderId = btn.dataset.wfFolder;
+            renderTodoListOnly(container);
+          };
+        });
+        const sInp = document.getElementById("wf-search-input");
+        if (sInp) {
+          sInp.oninput = () => {
+            ws.query = sInp.value;
+            renderTodoListOnly(container);
+          };
+        }
+        const mapBtn = document.getElementById("wf-open-map-bucket");
+        if (mapBtn && typeof openBucketPlacesModal === "function") {
+          mapBtn.onclick = () => openBucketPlacesModal();
+        }
+        const addBtn = document.getElementById("wf-add-btn");
+        if (addBtn) {
+          addBtn.onclick = () => {
+            const folderId =
+              document.getElementById("wf-add-folder")?.value || "wf_default";
+            startWatchlistTodoEntry(folderId);
+          };
+        }
+
+        const nfBtn = document.getElementById("wf-new-folder-btn");
+        if (nfBtn) {
+          nfBtn.onclick = () => {
+            const name = (
+              document.getElementById("wf-new-folder-name")?.value || ""
+            ).trim();
+            const parentId =
+              document.getElementById("wf-new-folder-parent")?.value || "";
+            if (!name)
+              return showToast("フォルダ名を入力してください", "error");
+            ensureOfflineFeatureData();
+            state.data.watchlistFolders.push({ id: uid(), name, parentId });
+            saveAppData(state.data);
+            renderTodoListOnly(container);
+            showToast("サブフォルダを作成しました📁");
+          };
+        }
+        area.querySelectorAll("[data-wf-edit]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof openBucketPlaceEditModal === "function") {
+              openBucketPlaceEditModal(btn.dataset.wfEdit, () =>
+                renderTodoListOnly(container)
+              );
+            }
+          };
+        });
+        area.querySelectorAll("[data-wf-del]").forEach((btn) => {
+          btn.onclick = () => {
+            state.data.bucketPlaces = (state.data.bucketPlaces || []).filter(
+              (x) => x.id !== btn.dataset.wfDel
+            );
+            saveAppData(state.data);
+            renderTodoListOnly(container);
+          };
+        });
+        area.querySelectorAll("[data-wf-went]").forEach((btn) => {
+          btn.onclick = () => {
+            const bp = (state.data.bucketPlaces || []).find(
+              (x) => x.id === btn.dataset.wfWent
+            );
+            if (!bp) return;
+            openEntryModal("activity", null, getTodayStr(), {
+              location: bp.area ? `${bp.name}（${bp.area}）` : bp.name,
+              activityType: mapBucketCatToActivityType(bp.category),
+              bucketSourceId: bp.id,
+            });
           };
         });
       }
@@ -12375,7 +13301,11 @@
 
       function renderTodoView(container) {
         ensureTodoViewDefaults();
+        if (typeof ensureTodoRoutinesGenerated === "function") {
+          ensureTodoRoutinesGenerated(30);
+        }
         const tv = state.todoView;
+
         const cats = state.data.todoCategories || [
           "やること",
           "買い物",
@@ -22341,23 +23271,91 @@
                             `;
         };
 
-        const row1 = [];
-        const row2 = [];
-        chips.forEach((c, idx) => {
-          if (idx % 2 === 0) row1.push(btnHtml(c));
-          else row2.push(btnHtml(c));
-        });
+        // row1 / row2 は不要になるので消して、そのまま return する
+        return `
+          <div style="display:grid; grid-template-rows:repeat(2, minmax(0, auto)); grid-auto-flow:column; grid-auto-columns:max-content; gap:5px; overflow-x:auto; padding-bottom:4px;" class="no-scrollbar">
+            ${chips.map(btnHtml).join("")}
+          </div>
+        `;
+      }
+
+      function buildMapSelectedDateDetailHtml(mv) {
+        const targetDate =
+          (state.analytics && state.analytics.selectedDate) ||
+          (mv.range === "day" ? mv.startDate || state.focusDate : "");
+        if (!targetDate) return "";
+
+        const dayRec = getDayRecords(targetDate);
+        const rows = [
+          ...(dayRec.activity || []).map((a) => ({
+            kind: "activity",
+            id: a.id,
+            badge: "🌿 活動",
+            title: a.title || "活動",
+            loc: a.location || "",
+            memo: (a.memos || []).join(" / "),
+          })),
+          ...(dayRec.money || []).map((m) => ({
+            kind: "money",
+            id: m.id,
+            badge: "💰 お金",
+            title: `${m.category || "お金"} ${formatYen(m.total)}`,
+            loc: m.location || "",
+            memo: (m.memos || []).join(" / "),
+          })),
+          ...(dayRec.schedules || []).map((s) => ({
+            kind: "schedule",
+            id: s.id,
+            badge: "📌 予定",
+            title: s.title || "予定",
+            loc: s.location || "",
+            memo: (s.memos || []).join(" / "),
+          })),
+        ];
 
         return `
-                            <div class="overflow-x-auto no-scrollbar pb-0.5 space-y-1">
-                              <div class="flex items-center gap-1 w-max">${row1.join(
-                                ""
-                              )}</div>
-                              <div class="flex items-center gap-1 w-max">${row2.join(
-                                ""
-                              )}</div>
-                            </div>
-                          `;
+          <div class="bg-cream-50 rounded-2xl p-2.5 border-2 border-[#C99464]/70 space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-extrabold text-[#A87544]">
+              <span>📄 ${formatDisplayDate(targetDate, true)} の記録詳細（${
+          rows.length
+        }件）</span>
+              <span class="text-[10px] text-cream-500">タップで編集</span>
+            </div>
+            ${
+              rows.length === 0
+                ? `<div class="text-[11px] text-cream-400">この日の記録はありません</div>`
+                : rows
+                    .map(
+                      (r) => `
+                      <div data-map-detail-edit="${
+                        r.kind
+                      }" data-map-detail-id="${
+                        r.id
+                      }" class="bg-white rounded-xl p-2 border border-cream-200 space-y-0.5 cursor-pointer">
+
+                  
+
+
+                  <div class="text-[10px] font-bold text-cream-500">${
+                    r.badge
+                  } ${r.loc ? `・📍${esc(r.loc)}` : ""}</div>
+                    <div class="text-xs font-bold text-cream-800 break-words">${linkifyTextHtml(
+                      r.title
+                    )}</div>
+                    ${
+                      r.memo
+                        ? `<div class="text-[10.5px] text-cream-600 break-words">${linkifyTextHtml(
+                            r.memo
+                          )}</div>`
+                        : ""
+                    }
+                  </div>
+                `
+                    )
+                    .join("")
+            }
+          </div>
+        `;
       }
 
       function renderLocationMapView(container) {
@@ -22548,7 +23546,13 @@
                                   mv.folderId
                                 )}
 
+                                ${buildMapSelectedDateDetailHtml(mv)}
+
                                 <div id="cream-map-place-list" class="max-h-[300px] overflow-y-auto overscroll-contain space-y-1.5 pr-0.5 cell-scroll">
+
+
+
+
                                   ${
                                     places.length === 0
                                       ? emptyMiniCard(
@@ -24113,9 +25117,9 @@
                                         </div>
                                       `
                                   }
-                                  
-                                  
-                                  
+
+
+
                                   </div>
                               </div>
                             `;
@@ -26876,12 +27880,33 @@
                                                 }
                                               </span>
                                             </div>
-                                            <div class="p-2.5 rounded-2xl bg-white/90 border border-blue-200/80 text-[11px] text-cream-700 space-y-1">
+                                            <div class="p-2.5 rounded-2xl bg-white/90 border border-blue-200/80 text-[11px] text-cream-700 space-y-1.5">
                                               <div class="flex justify-between gap-2">
                                                 <span class="text-cream-500 font-bold shrink-0">状態</span>
-                                                <span class="font-bold text-cream-800 text-right truncate">${esc(
+                                                <span id="fb-status-text" class="font-bold text-cream-800 text-right truncate">${esc(
                                                   fbState.statusText
                                                 )}</span>
+                                              </div>
+                                              <div id="fb-progress-wrap" class="space-y-1 ${
+                                                fbState.syncing ||
+                                                (Number(fbState.progress) ||
+                                                  0) > 0
+                                                  ? ""
+                                                  : "hidden"
+                                              }">
+                                                <div class="w-full h-2 rounded-full bg-cream-200 overflow-hidden">
+                                                  <div id="fb-progress-bar" class="h-full rounded-full bg-[#4F83A8] transition-all" style="width:${
+                                                    Number(fbState.progress) ||
+                                                    0
+                                                  }%"></div>
+                                                </div>
+                                                <div class="flex justify-between text-[10px] font-bold text-cream-500">
+                                                  <span>進捗</span>
+                                                  <span id="fb-progress-pct">${
+                                                    Number(fbState.progress) ||
+                                                    0
+                                                  }%</span>
+                                                </div>
                                               </div>
                                             </div>
                                             <div class="flex gap-1.5">
@@ -26901,14 +27926,15 @@
                                                 </div>
                                                 <button id="btn-fb-logout" type="button" class="w-full py-2 rounded-2xl bg-white border border-cream-300 text-cream-700 text-xs font-bold active:scale-95 transition">ID解除</button>
                                               </div>
-                                            `
+                                              
+                                              `
                                                 : ""
                                             }
-                                            
-                                            
-   
-   
-   
+
+
+
+
+
                                             </section>
 
 
@@ -28565,6 +29591,42 @@
         if (!Array.isArray(state.data.bucketPlaces)) {
           state.data.bucketPlaces = [];
         }
+        if (
+          !Array.isArray(state.data.watchlistFolders) ||
+          state.data.watchlistFolders.length === 0
+        ) {
+          state.data.watchlistFolders = [
+            { id: "wf_default", name: "気になる", parentId: "" },
+          ];
+        }
+      }
+
+      function getWatchlistFolderPath(folderId, visited = new Set()) {
+        ensureOfflineFeatureData();
+        const f = state.data.watchlistFolders.find((x) => x.id === folderId);
+        if (!f) return "";
+        if (visited.has(f.id)) return f.name;
+        visited.add(f.id);
+        const parent = f.parentId
+          ? getWatchlistFolderPath(f.parentId, visited)
+          : "";
+        return parent ? `${parent} / ${f.name}` : f.name;
+      }
+
+      function getWatchlistDescendantIds(folderId) {
+        ensureOfflineFeatureData();
+        const set = new Set([folderId]);
+        let added = true;
+        while (added) {
+          added = false;
+          state.data.watchlistFolders.forEach((f) => {
+            if (!set.has(f.id) && f.parentId && set.has(f.parentId)) {
+              set.add(f.id);
+              added = true;
+            }
+          });
+        }
+        return set;
       }
 
       function addFavFolderName(rawName) {
@@ -30269,25 +31331,6 @@
                                 <div style="display:grid; grid-template-rows:repeat(3, minmax(0, auto)); grid-auto-flow:column; gap:5px; overflow-x:auto;" class="no-scrollbar">
                                   ${gridRows}
                                 </div>
-                              </div>
-                              <div class="p-2.5 rounded-2xl bg-cream-100/80 border border-cream-200 space-y-2">
-                                <label class="flex items-center gap-2 cursor-pointer">
-                                  <input id="f-todo-watchlist" type="checkbox" ${
-                                    form.todoIsWatchlist ? "checked" : ""
-                                  } class="w-4 h-4 accent-[#C99464]" />
-                                  <span class="text-xs font-bold text-cream-800">✨ 「気になる」タブに表示する</span>
-                                </label>
-                                ${
-                                  form.todoIsWatchlist
-                                    ? `
-                                  <div class="flex items-center gap-1.5">
-                                    <select id="f-todo-watch-folder" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs font-bold">${folderOpts}</select>
-                                    <input id="f-todo-watch-new" type="text" placeholder="新フォルダ" class="w-24 px-2 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
-                                    <button type="button" id="f-todo-watch-add" class="px-2.5 py-1.5 rounded-xl bg-[#8BA88E] text-white text-[10.5px] font-bold shrink-0">追加</button>
-                                  </div>
-                                `
-                                    : ""
-                                }
                               </div>
                             `;
         }
@@ -33926,6 +34969,22 @@
                 delete state._pendingWatchlistDraft;
               }
 
+              const pendingRoutineDraft =
+                !isEdit && state && state._pendingRoutineTemplateDraft
+                  ? { ...state._pendingRoutineTemplateDraft }
+                  : null;
+              if (pendingRoutineDraft) {
+                delete state._pendingRoutineTemplateDraft;
+              }
+
+              const pendingWatchlistOnlyDraft =
+                !isEdit && state && state._pendingWatchlistOnlyDraft
+                  ? { ...state._pendingWatchlistOnlyDraft }
+                  : null;
+              if (pendingWatchlistOnlyDraft) {
+                delete state._pendingWatchlistOnlyDraft;
+              }
+
               const isMultiBatch =
                 !form.noDate &&
                 (datesToSave.length > 1 || Boolean(form.endDate));
@@ -34015,14 +35074,59 @@
 
                   favoriteFolder: form.favoriteFolder || "お気に入り",
                 };
-                upsertArray(state.data.todos, record, isEdit && idx === 0);
-                if (isEdit && idx === 0) primaryEditedRecord = record;
-                syncPhotosMoneySafe(
-                  record.date,
-                  record.id,
-                  record.photos,
-                  record.title
-                );
+                if (pendingRoutineDraft && idx === 0) {
+                  if (!Array.isArray(state.data.todoRoutines)) {
+                    state.data.todoRoutines = [];
+                  }
+                  const tpl = { ...record };
+                  delete tpl.id;
+                  delete tpl.date;
+                  delete tpl.startDate;
+                  delete tpl.endDate;
+                  delete tpl.multiDates;
+                  delete tpl.multiGroupId;
+                  state.data.todoRoutines.push({
+                    id: uid(),
+                    title: record.title,
+                    scheduleType: pendingRoutineDraft.scheduleType || "daily",
+                    weekdays: Array.isArray(pendingRoutineDraft.weekdays)
+                      ? [...pendingRoutineDraft.weekdays]
+                      : [],
+                    rangeStart: pendingRoutineDraft.rangeStart || getTodayStr(),
+                    rangeEnd:
+                      pendingRoutineDraft.rangeEnd ||
+                      addDays(getTodayStr(), 14),
+                    todoTemplate: tpl,
+                    active: true,
+                  });
+                  if (typeof ensureTodoRoutinesGenerated === "function") {
+                    ensureTodoRoutinesGenerated(30);
+                  }
+                } else if (pendingWatchlistOnlyDraft && idx === 0) {
+                  ensureOfflineFeatureData();
+                  state.data.bucketPlaces.unshift({
+                    id: record.id,
+                    name: record.title,
+                    area:
+                      record.location || pendingWatchlistOnlyDraft.area || "",
+                    category: record.category || "ご飯・カフェ",
+                    memo: (record.memos || []).join(" / "),
+                    folderId:
+                      pendingWatchlistOnlyDraft.folderId || "wf_default",
+                    todoPayload: record,
+                    visited: false,
+                    visitedDate: "",
+                  });
+                } else {
+                  upsertArray(state.data.todos, record, isEdit && idx === 0);
+                  if (isEdit && idx === 0) primaryEditedRecord = record;
+                  syncPhotosMoneySafe(
+                    record.date,
+                    record.id,
+                    record.photos,
+                    record.title
+                  );
+                }
               });
 
               if (isEdit && primaryEditedRecord && groupId) {
@@ -34397,7 +35501,13 @@
             saveAppData(state.data);
             closeModal();
             renderApp();
-            showToast(isEdit ? "変更を保存しました" : "記録を保存しました");
+            if (pendingRoutineDraft) {
+              showToast("ルーティンを追加してToDoへ反映しました🔄");
+            } else if (pendingWatchlistOnlyDraft) {
+              showToast("気になるフォルダに追加しました✨");
+            } else {
+              showToast(isEdit ? "変更を保存しました" : "記録を保存しました");
+            }
           };
         }
 
@@ -34423,288 +35533,84 @@
         return "other";
       }
 
-      function openBucketPlacesModal(prefillName = "") {
+      function openBucketPlaceEditModal(bpId, onSaved) {
         ensureOfflineFeatureData();
-        const existingEl = document.getElementById("bucket-places-modal");
-        if (existingEl) existingEl.remove();
+        const bp = (state.data.bucketPlaces || []).find(
+          (x) => x && x.id === bpId
+        );
+        if (!bp) return;
 
-        let bForm = {
-          editId: "",
-          name: prefillName || "",
-          area: "",
-          category: BUCKET_PLACE_CATS[0],
-          memo: "",
-          filterCat: "all",
-          query: "",
+        const root = document.getElementById("modal-root");
+        if (!root) return;
+        const folders = state.data.watchlistFolders || [
+          { id: "wf_default", name: "気になる" },
+        ];
+
+        root.innerHTML = `
+    <div class="bg-cream-50 w-full max-w-[390px] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl space-y-2.5">
+      <div class="flex items-center justify-between border-b border-cream-200 pb-2">
+        <h3 class="text-sm font-bold text-cream-800">✏️ 気になる情報を編集</h3>
+        <button id="bpe-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 text-cream-700 font-bold">✕</button>
+      </div>
+      <input id="bpe-name" type="text" value="${esc(
+        bp.name || ""
+      )}" placeholder="タイトル・場所名" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
+      <div class="grid grid-cols-2 gap-1.5">
+        <input id="bpe-area" type="text" value="${esc(
+          bp.area || ""
+        )}" placeholder="場所・エリア" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+        <select id="bpe-folder" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs font-bold">
+          <option value="">未分類</option>
+          ${folders
+            .map(
+              (f) =>
+                `<option value="${esc(f.id)}" ${
+                  (bp.folderId || "") === f.id ? "selected" : ""
+                }>📁 ${esc(getWatchlistFolderPath(f.id) || f.name)}</option>`
+            )
+            .join("")}
+        </select>
+      </div>
+      <select id="bpe-cat" class="w-full px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs font-bold">
+        ${BUCKET_PLACE_CATS.map(
+          (c) =>
+            `<option value="${esc(c)}" ${
+              bp.category === c ? "selected" : ""
+            }>${esc(c)}</option>`
+        ).join("")}
+      </select>
+      <textarea id="bpe-memo" rows="2" placeholder="メモ" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs resize-none">${esc(
+        bp.memo || ""
+      )}</textarea>
+      <button id="bpe-save" type="button" class="w-full py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold">変更を保存</button>
+    </div>
+  `;
+
+        root.classList.remove("hidden");
+        root.classList.add("flex");
+        root.onclick = (e) => {
+          if (e.target === root) closeModal();
         };
-
-        const modal = document.createElement("div");
-        modal.id = "bucket-places-modal";
-        modal.className =
-          "fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3";
-
-        const renderBucketInner = () => {
-          const q = (bForm.query || "").trim().toLowerCase();
-          const list = (state.data.bucketPlaces || []).filter((bp) => {
-            if (bForm.filterCat !== "all" && bp.category !== bForm.filterCat)
-              return false;
-            if (!q) return true;
-            const hay = `${bp.name || ""} ${bp.area || ""} ${
-              bp.category || ""
-            } ${bp.memo || ""}`.toLowerCase();
-            return hay.includes(q);
-          });
-
-          modal.innerHTML = `
-                                <div class="bg-cream-50 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 border border-cream-200 space-y-3 shadow-xl">
-                                  <div class="flex items-center justify-between">
-                                    <div class="text-sm font-bold text-cream-800">✨ 行ってないけど気になる場所</div>
-                                    <button type="button" id="bp-close" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-700 text-xs font-bold">閉じる</button>
-                                  </div>
-
-                                  <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-2">
-                                    <div class="text-[11px] font-bold text-cream-700">${
-                                      bForm.editId
-                                        ? "✏️ 気になる場所を編集"
-                                        : "＋ 気になる場所を追加"
-                                    }</div>
-                                    <input id="bp-name" type="text" value="${esc(
-                                      bForm.name
-                                    )}" placeholder="場所・お店の名前（例：蔵前の焼き菓子店）" class="w-full px-3 py-2 rounded-xl bg-cream-50 border border-cream-200 text-xs font-semibold" />
-                                    <div class="grid grid-cols-2 gap-1.5">
-                                      <input id="bp-area" type="text" value="${esc(
-                                        bForm.area
-                                      )}" placeholder="地域・駅名（例：浅草橋・蔵前）" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                      <select id="bp-cat" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs font-bold">
-                                        ${BUCKET_PLACE_CATS.map(
-                                          (c) =>
-                                            `<option value="${esc(c)}" ${
-                                              bForm.category === c
-                                                ? "selected"
-                                                : ""
-                                            }>${esc(c)}</option>`
-                                        ).join("")}
-                                      </select>
-                                    </div>
-                                    <input id="bp-memo" type="text" value="${esc(
-                                      bForm.memo
-                                    )}" placeholder="メモ・食べたいもの・理由（任意）" class="w-full px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                    <div class="flex gap-1.5">
-                                      <button type="button" id="bp-save" class="flex-1 py-2 rounded-xl bg-[#C99464] text-white text-xs font-bold">${
-                                        bForm.editId ? "変更を保存" : "保存する"
-                                      }</button>
-                                      ${
-                                        bForm.editId
-                                          ? `<button type="button" id="bp-cancel-edit" class="px-3 py-2 rounded-xl bg-cream-200 text-cream-700 text-xs font-bold">取消</button>`
-                                          : ""
-                                      }
-                                    </div>
-                                  </div>
-
-                                  <div class="space-y-1.5">
-                                    <input id="bp-search" type="text" value="${esc(
-                                      bForm.query
-                                    )}" placeholder="🔍 場所・地域・メモで絞り込み（オフライン）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
-                                    <div class="flex gap-1 overflow-x-auto no-scrollbar">
-                                      <button type="button" data-bp-fcat="all" class="px-2.5 py-1 rounded-full text-[10px] font-bold border shrink-0 ${
-                                        bForm.filterCat === "all"
-                                          ? "bg-[#8BA88E] text-white border-[#8BA88E]"
-                                          : "bg-white text-cream-600 border-cream-200"
-                                      }">すべて</button>
-                                      ${BUCKET_PLACE_CATS.map(
-                                        (c) =>
-                                          `<button type="button" data-bp-fcat="${esc(
-                                            c
-                                          )}" class="px-2.5 py-1 rounded-full text-[10px] font-bold border shrink-0 ${
-                                            bForm.filterCat === c
-                                              ? "bg-[#8BA88E] text-white border-[#8BA88E]"
-                                              : "bg-white text-cream-600 border-cream-200"
-                                          }">${esc(c)}</button>`
-                                      ).join("")}
-                                    </div>
-                                  </div>
-
-                                  <div class="space-y-2">
-                                    ${
-                                      list.length === 0
-                                        ? emptyMiniCard(
-                                            "気になる場所がありません。上のフォームから追加できます。"
-                                          )
-                                        : list
-                                            .map(
-                                              (bp) => `
-                                      <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-1.5">
-                                        <div class="flex items-start justify-between gap-2">
-                                          <div class="min-w-0">
-                                            <div class="text-xs font-bold text-cream-800">${
-                                              bp.visited ? "✅ " : "📌 "
-                                            }${esc(bp.name)}</div>
-                                            <div class="text-[10.5px] text-cream-500">${esc(
-                                              bp.category
-                                            )}${
-                                                bp.area
-                                                  ? ` ・ 📍${esc(bp.area)}`
-                                                  : ""
-                                              }${
-                                                bp.visited
-                                                  ? ` ・ 行った日:${esc(
-                                                      bp.visitedDate || ""
-                                                    )}`
-                                                  : ""
-                                              }</div>
-                                            ${
-                                              bp.memo
-                                                ? `<div class="text-[11px] text-cream-600 mt-0.5">📝 ${linkifyTextHtml(
-                                                    bp.memo
-                                                  )}</div>`
-                                                : ""
-                                            }
-                                          </div>
-                                        </div>
-                                        <div class="flex items-center gap-1.5 pt-1">
-                                          <button type="button" data-bp-went="${
-                                            bp.id
-                                          }" class="flex-1 py-1.5 rounded-xl bg-[#6B8E73] text-white text-[11px] font-bold active:scale-95 transition">🚶 行った！（活動記録へ）</button>
-                                          <button type="button" data-bp-edit="${
-                                            bp.id
-                                          }" class="px-2.5 py-1.5 rounded-xl bg-cream-100 text-cream-700 text-[11px] font-bold">編集</button>
-                                          <button type="button" data-bp-del="${
-                                            bp.id
-                                          }" class="px-2.5 py-1.5 rounded-xl bg-pastel-rose text-pastel-roseText text-[11px] font-bold">削除</button>
-                                        </div>
-                                      </div>
-                                    `
-                                            )
-                                            .join("")
-                                    }
-                                  </div>
-                                </div>
-                              `;
-
-          const readFormVals = () => {
-            bForm.name = (
-              document.getElementById("bp-name")?.value || ""
-            ).trim();
-            bForm.area = (
-              document.getElementById("bp-area")?.value || ""
-            ).trim();
-            bForm.category =
-              document.getElementById("bp-cat")?.value || BUCKET_PLACE_CATS[0];
-            bForm.memo = (
-              document.getElementById("bp-memo")?.value || ""
-            ).trim();
-          };
-
-          modal.querySelector("#bp-close").onclick = () => modal.remove();
-          modal.querySelector("#bp-save").onclick = () => {
-            readFormVals();
-            if (!bForm.name)
-              return showToast("場所の名前を入力してください", "error");
-            if (bForm.editId) {
-              const idx = state.data.bucketPlaces.findIndex(
-                (x) => x.id === bForm.editId
-              );
-              if (idx >= 0) {
-                state.data.bucketPlaces[idx] = {
-                  ...state.data.bucketPlaces[idx],
-                  name: bForm.name,
-                  area: bForm.area,
-                  category: bForm.category,
-                  memo: bForm.memo,
-                };
-              }
-              bForm.editId = "";
-            } else {
-              state.data.bucketPlaces.unshift({
-                id: uid(),
-                name: bForm.name,
-                area: bForm.area,
-                category: bForm.category,
-                memo: bForm.memo,
-                visited: false,
-                visitedDate: "",
-              });
-            }
-            bForm.name = "";
-            bForm.area = "";
-            bForm.memo = "";
-            saveAppData(state.data);
-            renderBucketInner();
-            showToast("気になる場所を保存しました📌");
-          };
-
-          const cancelBtn = modal.querySelector("#bp-cancel-edit");
-          if (cancelBtn) {
-            cancelBtn.onclick = () => {
-              bForm.editId = "";
-              bForm.name = "";
-              bForm.area = "";
-              bForm.memo = "";
-              renderBucketInner();
-            };
-          }
-
-          const sInp = modal.querySelector("#bp-search");
-          if (sInp) {
-            sInp.oninput = () => {
-              bForm.query = sInp.value;
-              renderBucketInner();
-            };
-          }
-
-          modal.querySelectorAll("[data-bp-fcat]").forEach((btn) => {
-            btn.onclick = () => {
-              bForm.filterCat = btn.dataset.bpFcat;
-              renderBucketInner();
-            };
-          });
-
-          modal.querySelectorAll("[data-bp-edit]").forEach((btn) => {
-            btn.onclick = () => {
-              const target = (state.data.bucketPlaces || []).find(
-                (x) => x.id === btn.dataset.bpEdit
-              );
-              if (!target) return;
-              bForm.editId = target.id;
-              bForm.name = target.name || "";
-              bForm.area = target.area || "";
-              bForm.category = target.category || BUCKET_PLACE_CATS[0];
-              bForm.memo = target.memo || "";
-              renderBucketInner();
-            };
-          });
-
-          modal.querySelectorAll("[data-bp-del]").forEach((btn) => {
-            btn.onclick = () => {
-              state.data.bucketPlaces = (state.data.bucketPlaces || []).filter(
-                (x) => x.id !== btn.dataset.bpDel
-              );
-              saveAppData(state.data);
-              renderBucketInner();
-              showToast("気になる場所を削除しました");
-            };
-          });
-
-          modal.querySelectorAll("[data-bp-went]").forEach((btn) => {
-            btn.onclick = () => {
-              const target = (state.data.bucketPlaces || []).find(
-                (x) => x.id === btn.dataset.bpWent
-              );
-              if (!target) return;
-              modal.remove();
-              openEntryModal("activity", null, getTodayStr(), {
-                location: target.area
-                  ? `${target.name}（${target.area}）`
-                  : target.name,
-                activityType: mapBucketCatToActivityType(target.category),
-                bucketSourceId: target.id,
-              });
-            };
-          });
+        document.getElementById("bpe-close").onclick = closeModal;
+        document.getElementById("bpe-save").onclick = () => {
+          const name = (
+            document.getElementById("bpe-name")?.value || ""
+          ).trim();
+          if (!name)
+            return showToast("タイトル・場所名を入力してください", "error");
+          bp.name = name;
+          bp.area = (document.getElementById("bpe-area")?.value || "").trim();
+          bp.folderId = document.getElementById("bpe-folder")?.value || "";
+          bp.category =
+            document.getElementById("bpe-cat")?.value || BUCKET_PLACE_CATS[0];
+          bp.memo = (document.getElementById("bpe-memo")?.value || "").trim();
+          bp.updatedAt = Date.now();
+          saveAppData(state.data);
+          closeModal();
+          if (typeof onSaved === "function") onSaved();
+          else renderApp();
+          showToast("気になる情報を更新しました✏️");
         };
-
-        renderBucketInner();
-        document.body.appendChild(modal);
       }
 
       // =========================================================================
@@ -35123,8 +36029,8 @@
                                                   }
                                                 </div>
                                               </div>
-                                              
-                                              
+
+
                                               <div class="flex items-center gap-1.5 shrink-0">
                                                 <button id="st-toggle-edit" type="button" class="px-2.5 py-2 rounded-2xl text-[11px] font-bold border transition active:scale-95 ${
                                                   startupEditPanelOpen
@@ -36044,6 +36950,9 @@
 
       window.addEventListener("DOMContentLoaded", () => {
         initEvents();
+        if (typeof ensureTodoRoutinesGenerated === "function") {
+          ensureTodoRoutinesGenerated(30);
+        }
         renderApp();
         scrollToTodayInMain();
         openStartupModal();
