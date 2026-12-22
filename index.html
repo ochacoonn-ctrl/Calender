@@ -2253,8 +2253,20 @@
           }
         }
         if (cleanSrc.startsWith("data:")) {
-          return `data:${cleanSrc.slice(0, 80)}:${cleanSrc.length}`;
+          let h1 = 2166136261;
+          let h2 = 0;
+          const step = Math.max(1, Math.floor(cleanSrc.length / 400));
+          for (let i = 0; i < cleanSrc.length; i += step) {
+            const c = cleanSrc.charCodeAt(i);
+            h1 ^= c;
+            h1 = Math.imul(h1, 16777619);
+            h2 = (h2 * 31 + c + i) >>> 0;
+          }
+          return `data:${cleanSrc.length}:${(h1 >>> 0).toString(
+            36
+          )}:${h2.toString(36)}`;
         }
+
         const date = String(
           (typeof ph === "object" && ph.date) || fallbackDate || ""
         );
@@ -2356,7 +2368,9 @@
             dSet
           );
         }
-        return cloned;
+        return typeof cleanPhotosInData === "function"
+          ? cleanPhotosInData(cloned)
+          : cloned;
       }
 
       // 配列データを id ベースで消さずに合体（削除済みIDは除外・新しい updatedAt 側を優先）
@@ -2371,6 +2385,20 @@
 
       function safePhotoKey(ph, fallbackDate = "") {
         if (!ph) return "";
+        const buildDataKey = (raw) => {
+          let h1 = 2166136261;
+          let h2 = 0;
+          const step = Math.max(1, Math.floor(raw.length / 400));
+          for (let i = 0; i < raw.length; i += step) {
+            const c = raw.charCodeAt(i);
+            h1 ^= c;
+            h1 = Math.imul(h1, 16777619);
+            h2 = (h2 * 31 + c + i) >>> 0;
+          }
+          return `data:${raw.length}:${(h1 >>> 0).toString(36)}:${h2.toString(
+            36
+          )}`;
+        };
         if (typeof getPhotoIdentityKey === "function") {
           const k = getPhotoIdentityKey(ph, fallbackDate);
           if (k) return String(k);
@@ -2386,7 +2414,7 @@
             }
           }
           return s.startsWith("data:")
-            ? `data:${s.slice(0, 80)}:${s.length}`
+            ? buildDataKey(s)
             : `str:${s.slice(0, 120)}`;
         }
         if (typeof ph === "object") {
@@ -2401,8 +2429,9 @@
             }
           }
           if (src.startsWith("data:")) {
-            return `data:${src.slice(0, 80)}:${src.length}`;
+            return buildDataKey(src);
           }
+
           if (ph.id) return `id:${String(ph.id)}`;
         }
         return "";
@@ -2450,9 +2479,19 @@
           d[key] = d[key].map((rec) => {
             if (!rec || typeof rec !== "object") return rec;
             const dStr = rec.date || "";
+            const nextActItems = Array.isArray(rec.activityItems)
+              ? rec.activityItems.map((ai) =>
+                  ai && typeof ai === "object"
+                    ? { ...ai, photos: cleanList(ai.photos, dStr) }
+                    : ai
+                )
+              : rec.activityItems;
             return {
               ...rec,
               photos: cleanList(rec.photos, dStr),
+              ...(nextActItems !== undefined
+                ? { activityItems: nextActItems }
+                : {}),
             };
           });
         }
@@ -2532,11 +2571,13 @@
               lTs >= rTs ? item : prev,
               lTs >= rTs ? item : prev
             );
-            winner.photos = mergeRecordPhotosPreserve(
-              item,
-              prev,
-              item.date || prev.date || ""
-            );
+            const rawWinPhotos = Array.isArray(winner.photos)
+              ? winner.photos
+              : [];
+            winner.photos =
+              typeof filterDeletedPhotos === "function"
+                ? filterDeletedPhotos(rawWinPhotos, winner.date || "")
+                : rawWinPhotos;
             map.set(key, winner);
           }
         });
@@ -2690,10 +2731,24 @@
 
               if (remoteCount > 0 && (remoteTs > localTs || localCount === 0)) {
                 const merged = mergeAppStateSafely(state.data, cleanedRemote);
-                state.data =
-                  typeof cleanPhotosInData === "function"
-                    ? cleanPhotosInData(merged)
+                const strippedMerged =
+                  typeof stripDeletedFromData === "function"
+                    ? stripDeletedFromData(merged)
                     : merged;
+                const cleanedMerged =
+                  typeof cleanPhotosInData === "function"
+                    ? cleanPhotosInData(strippedMerged)
+                    : strippedMerged;
+
+                const modalOpenNow = Boolean(
+                  document.getElementById("modal-root") &&
+                    !document
+                      .getElementById("modal-root")
+                      .classList.contains("hidden")
+                );
+                if (!modalOpenNow) {
+                  state.data = cleanedMerged;
+                }
 
                 lastSavedAt = Math.max(remoteTs, localTs || Date.now());
                 try {
@@ -2714,7 +2769,11 @@
                     ? formatSavedTime(lastSavedAt)
                     : ""
                 })`;
-                if (typeof renderApp === "function") renderApp();
+
+                if (!modalOpenNow && typeof renderApp === "function") {
+                  renderApp();
+                }
+
                 if (forceNotify && typeof showToast === "function") {
                   showToast("クラウドのデータを反映しました☁️");
                 }
@@ -2748,7 +2807,17 @@
           fbState.statusText = "同期エラー（ルール・通信を確認）";
         } finally {
           fbState.syncing = false;
-          if (state.mainNav === "settings" && typeof renderApp === "function") {
+          const modalOpenNow = Boolean(
+            document.getElementById("modal-root") &&
+              !document
+                .getElementById("modal-root")
+                .classList.contains("hidden")
+          );
+          if (
+            !modalOpenNow &&
+            state.mainNav === "settings" &&
+            typeof renderApp === "function"
+          ) {
             renderApp();
           }
         }
@@ -2832,13 +2901,23 @@
 
         if (lPh.length === 0 && rPh.length === 0) return [];
         const combined = [...rPh, ...lPh];
-        if (typeof dedupePhotosArray === "function") {
-          const deduped = dedupePhotosArray(combined, dStr);
-          return typeof filterDeletedPhotos === "function"
-            ? filterDeletedPhotos(deduped, dStr)
-            : deduped;
-        }
-        return combined;
+
+        const deduped =
+          typeof dedupePhotosArray === "function"
+            ? dedupePhotosArray(combined, dStr)
+            : combined;
+        const seen = new Set();
+        const unique = deduped.filter((ph) => {
+          const k = safePhotoKey(ph, dStr);
+          if (!k) return true;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+
+        return typeof filterDeletedPhotos === "function"
+          ? filterDeletedPhotos(unique, dStr)
+          : unique;
       }
 
       function removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate = "") {
@@ -2873,10 +2952,23 @@
           }
 
           for (const rec of arr) {
-            if (!rec || !Array.isArray(rec.photos)) continue;
-            rec.photos = rec.photos.filter(
-              (ph) => safePhotoKey(ph, rec.date || dStr) !== targetKey
-            );
+            if (!rec || typeof rec !== "object") continue;
+            if (Array.isArray(rec.photos)) {
+              rec.photos = rec.photos.filter(
+                (ph) => safePhotoKey(ph, rec.date || dStr) !== targetKey
+              );
+            }
+            if (Array.isArray(rec.activityItems)) {
+              rec.activityItems = rec.activityItems.map((ai) => {
+                if (!ai || !Array.isArray(ai.photos)) return ai;
+                return {
+                  ...ai,
+                  photos: ai.photos.filter(
+                    (ph) => safePhotoKey(ph, rec.date || dStr) !== targetKey
+                  ),
+                };
+              });
+            }
           }
         }
 
@@ -2898,6 +2990,9 @@
 
         state.data = cleanPhotosInData(state.data);
         saveAppData(state.data);
+        if (typeof scheduleFirestorePush === "function") {
+          scheduleFirestorePush();
+        }
         return true;
       }
 
@@ -2927,8 +3022,14 @@
           try {
             const curSnap = await docRef.get();
             if (curSnap.exists && curSnap.data()?.data) {
+              const mergedRemote = mergeAppStateSafely(
+                baseData,
+                curSnap.data().data
+              );
               baseData = cleanPhotosInData(
-                mergeAppStateSafely(baseData, curSnap.data().data)
+                typeof stripDeletedFromData === "function"
+                  ? stripDeletedFromData(mergedRemote)
+                  : mergedRemote
               );
             }
           } catch (e) {}
@@ -2966,7 +3067,15 @@
                 )
               : mergedLocal
           );
-          state.data = localMergedData;
+          const modalOpenNow = Boolean(
+            document.getElementById("modal-root") &&
+              !document
+                .getElementById("modal-root")
+                .classList.contains("hidden")
+          );
+          if (!modalOpenNow) {
+            state.data = localMergedData;
+          }
 
           const nowTs = Date.now();
           lastSavedAt = Math.max(Number(lastSavedAt) || 0, nowTs);
@@ -2982,7 +3091,12 @@
             writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
           }
 
-          const firestorePayload = sanitizeForFirestore(uploadedData, true);
+          const finalUploadData = cleanPhotosInData(
+            typeof stripDeletedFromData === "function"
+              ? stripDeletedFromData(uploadedData)
+              : uploadedData
+          );
+          const firestorePayload = sanitizeForFirestore(finalUploadData, true);
           await docRef.set({
             data: firestorePayload,
             updatedAt: lastSavedAt,
@@ -4244,21 +4358,11 @@
 
       function getPhotoFingerprint(ph, fallbackDate = "") {
         if (!ph) return "";
+        if (typeof getPhotoIdentityKey === "function") {
+          const k = getPhotoIdentityKey(ph, fallbackDate);
+          if (k) return k;
+        }
         const src = getPhotoSrcFromEntry(ph);
-        const date = String(
-          (typeof ph === "object" && ph.date) || fallbackDate || ""
-        );
-        const loc =
-          typeof ph === "object"
-            ? Array.isArray(ph.locations)
-              ? ph.locations.join(",")
-              : String(ph.location || "").trim()
-            : "";
-        const memo =
-          typeof ph === "object"
-            ? String(ph.memo || ph.caption || "").trim()
-            : "";
-
         if (isHttpPhotoUrl(src)) {
           try {
             const u = new URL(src);
@@ -4267,20 +4371,12 @@
             return `url:${src.split("?")[0]}`;
           }
         }
-
-        if (src.startsWith("data:")) {
-          return `data:${date}|${src.slice(0, 80)}|${
-            src.length
-          }|${loc}|${memo}`;
-        }
-
         return typeof ph === "object" && ph.id ? `id:${ph.id}` : "";
       }
 
       function dedupePhotosArray(list, fallbackDate = "") {
         if (!Array.isArray(list)) return [];
         const map = new Map();
-        const metaKeyToFp = new Map();
 
         for (const ph of list) {
           if (!ph) continue;
@@ -4289,35 +4385,15 @@
           const fp = getPhotoFingerprint(ph, fallbackDate);
           if (!fp) continue;
 
-          const date = String(
-            (typeof ph === "object" && ph.date) || fallbackDate || ""
-          );
-          const loc =
-            typeof ph === "object"
-              ? Array.isArray(ph.locations)
-                ? ph.locations.join(",")
-                : String(ph.location || "").trim()
-              : "";
-          const memo =
-            typeof ph === "object"
-              ? String(ph.memo || ph.caption || "").trim()
-              : "";
-          const hasMeta = Boolean(loc || memo);
-          const metaKey = hasMeta ? `meta:${date}|${loc}|${memo}` : "";
-
-          const targetFp =
-            metaKey && metaKeyToFp.has(metaKey) ? metaKeyToFp.get(metaKey) : fp;
-
-          if (!map.has(targetFp)) {
-            map.set(targetFp, ph);
-            if (metaKey) metaKeyToFp.set(metaKey, targetFp);
+          if (!map.has(fp)) {
+            map.set(fp, ph);
           } else {
-            const existing = map.get(targetFp);
+            const existing = map.get(fp);
             const existingIsHttp = isHttpPhotoUrl(
               getPhotoSrcFromEntry(existing)
             );
             if (!existingIsHttp && isHttp) {
-              map.set(targetFp, ph);
+              map.set(fp, ph);
             }
           }
         }
@@ -4355,31 +4431,28 @@
             (idStr && idMap.get(idStr)) ||
             (contentKey && contentMap.get(contentKey));
 
-          const mergedPhotos =
-            typeof mergeRecordPhotosPreserve === "function"
-              ? mergeRecordPhotosPreserve(
-                  existing || {},
-                  rec,
-                  rec.date || existing?.date || ""
-                )
-              : dedupePhotosArray(
-                  [
-                    ...(Array.isArray(existing?.photos) ? existing.photos : []),
-                    ...(Array.isArray(rec.photos) ? rec.photos : []),
-                  ],
-                  rec.date || existing?.date || ""
-                );
-
           const updatedAtExisting = Number(
             existing?.updatedAt || existing?.savedAt || existing?.ts || 0
           );
           const updatedAtNew = Number(
             rec?.updatedAt || rec?.savedAt || rec?.ts || 0
           );
-          const winner =
+          const baseWinner =
             updatedAtNew >= updatedAtExisting
-              ? { ...existing, ...rec, photos: mergedPhotos }
-              : { ...rec, ...existing, photos: mergedPhotos };
+              ? { ...existing, ...rec }
+              : { ...rec, ...existing };
+          const dStr = rec.date || existing?.date || "";
+          const rawPhotos = Array.isArray(baseWinner.photos)
+            ? baseWinner.photos
+            : [];
+          const filteredPhotos =
+            typeof filterDeletedPhotos === "function"
+              ? filterDeletedPhotos(rawPhotos, dStr)
+              : rawPhotos;
+          const winner = {
+            ...baseWinner,
+            photos: dedupePhotosArray(filteredPhotos, dStr),
+          };
 
           if (idStr) idMap.set(idStr, winner);
           if (contentKey) contentMap.set(contentKey, winner);
@@ -4388,7 +4461,7 @@
         b.forEach(put);
         a.forEach(put);
 
-        return Array.from(new Set([...idMap.values(), ...contentMap.values()]));
+        return Array.from(idMap.values());
       }
 
       function saveAppData(data) {
@@ -4405,13 +4478,11 @@
 
         if (typeof stripDeletedFromData === "function") {
           normalizedNext = stripDeletedFromData(normalizedNext);
-          if (typeof stripDeletedFromData === "function") {
-            normalizedNext = stripDeletedFromData(normalizedNext);
-          }
-          if (typeof cleanPhotosInData === "function") {
-            normalizedNext = cleanPhotosInData(normalizedNext);
-          }
         }
+        if (typeof cleanPhotosInData === "function") {
+          normalizedNext = cleanPhotosInData(normalizedNext);
+        }
+
         if (typeof cleanPhotosInData === "function") {
           normalizedNext = cleanPhotosInData(normalizedNext);
         }
@@ -6985,14 +7056,15 @@
           ) {
             return;
           }
-          // 写真タブ内の専用カレンダー（1ヶ月カレンダー）の写真は拡大しない
+          // 写真タブ内の専用カレンダー（1ヶ月カレンダー）＆ 3ヶ月・1ヶ月タブの写真は拡大しない
           if (
             img.closest(
-              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar"
+              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap"
             )
           ) {
             return;
           }
+
           const src =
             img.currentSrc ||
             img.getAttribute("src") ||
@@ -28877,12 +28949,9 @@
                     type: ai.type || loadedActTypes[0] || "walk",
                     text: ai.text || "",
                     locations: rawLocs.length > 0 ? rawLocs : [""],
-                    photos: cleanPhotosForSave(
-                      Array.isArray(ai.photos)
-                        ? ai.photos.map(normalizePhotoEntry)
-                        : [],
-                      form.date
-                    ),
+                    photos: Array.isArray(ai.photos)
+                      ? ai.photos.map(normalizePhotoEntry)
+                      : [],
 
                     favorite: Boolean(ai.favorite),
                     rating: Number(ai.rating) || 0,
