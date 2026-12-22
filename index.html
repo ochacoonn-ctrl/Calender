@@ -1643,6 +1643,86 @@
         object-fit: contain;
         object-position: center;
       }
+
+      /* 1ヶ月・3ヶ月カレンダー上のURLリンクは無効化（セルタップで詳細を開いたときのみ開ける） */
+      #infinite-cal-wrap [data-open-day] a {
+        pointer-events: none;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      /* 1ヶ月・3ヶ月タブ：カード単体のスクロールは解除し、セル／全体スクロールを優先 */
+      #infinite-cal-wrap .cal-card-7lines-sm,
+      #infinite-cal-wrap .cal-card-7lines {
+        overflow: hidden !important;
+        touch-action: pan-y;
+      }
+
+      /* 4日タブ：余白をほぼなくして縦の詰まりを解消 */
+      [data-cal-date] .grid-cols-4 > [data-cal-date] {
+        padding: 2px !important;
+      }
+      [data-cal-date] [data-open-day] {
+        padding-bottom: 2px !important;
+        margin-bottom: 3px !important;
+      }
+      [data-cal-date] [data-edit-type],
+      [data-cal-date] .cell-scroll[style*="max-height"] {
+        padding: 4px 5px !important;
+        margin-bottom: 3px !important;
+        border-radius: 8px !important;
+        font-size: 9.5px !important;
+        line-height: 1.22 !important;
+      }
+      [data-cal-date] [data-edit-type] .mt-1,
+      [data-cal-date] [data-edit-type] .mt-1\.5,
+      [data-cal-date] [data-edit-type] .mt-2,
+      [data-cal-date] [data-edit-type] .mb-1,
+      [data-cal-date] [data-edit-type] .mb-1\.5 {
+        margin-top: 1px !important;
+        margin-bottom: 1px !important;
+      }
+      [data-cal-date] [data-edit-type] .px-1\.5,
+      [data-cal-date] [data-edit-type] .py-0\.5,
+      [data-cal-date] [data-edit-type] .py-1 {
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        padding-left: 3px !important;
+        padding-right: 3px !important;
+      }
+      [data-cal-date] [data-edit-type] img {
+        width: 34px !important;
+        height: 34px !important;
+        border-radius: 6px !important;
+      }
+      [data-cal-date] [data-quick-add] {
+        margin-top: 3px !important;
+        padding-top: 3px !important;
+        padding-bottom: 3px !important;
+      }
+
+      /* 4日タブ：記録カードの横幅を広げて折り返しを減らす＋横スクロール禁止・縦スクロールのみ */
+      [data-cal-date] .grid-cols-4 > [data-cal-date] {
+        padding-left: 1px !important;
+        padding-right: 1px !important;
+        overflow: visible !important;
+      }
+      [data-cal-date] [data-edit-type],
+      [data-cal-date] .cell-scroll[style*="max-height"] {
+        width: calc(100% + 4px) !important;
+        max-width: none !important;
+        margin-left: -2px !important;
+        margin-right: -2px !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-y: contain;
+        touch-action: pan-y;
+      }
+      [data-cal-date] [data-edit-type] .overflow-x-auto {
+        overflow-x: hidden !important;
+        flex-wrap: wrap !important;
+      }
     </style>
   </head>
   <body>
@@ -2830,6 +2910,64 @@
           ) {
             renderApp();
           }
+        }
+      }
+
+      async function pullFromFirestoreOnly(forceNotify = false) {
+        if (!fbState.db && isFirebaseConfigured()) {
+          await initFirebaseBackground();
+        }
+        if (!fbState.db || !fbState.syncId || !navigator.onLine) {
+          if (forceNotify)
+            showToast("オフラインまたは未設定のため取り込めません", "error");
+          return;
+        }
+        if (fbState.syncing) return;
+        try {
+          fbState.syncing = true;
+          fbState.statusText = "クラウドから取り込み中...";
+          if (state.mainNav === "settings" && typeof renderApp === "function")
+            renderApp();
+
+          const docRef = fbState.db.collection("syncUsers").doc(fbState.syncId);
+          const snap = await docRef.get();
+          if (!snap.exists || !snap.data()?.data) {
+            if (forceNotify)
+              showToast("クラウドに保存データがありません", "error");
+            return;
+          }
+
+          const remote = snap.data() || {};
+          const remoteTs = Number(remote.updatedAt) || 0;
+          const normalized = normalizeLoadedData(remote.data);
+          state.data =
+            typeof cleanPhotosInData === "function"
+              ? cleanPhotosInData(normalized)
+              : normalized;
+
+          lastSavedAt = Math.max(remoteTs, Date.now());
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+            localStorage.setItem(
+              STORAGE_META_KEY,
+              JSON.stringify({ updatedAt: lastSavedAt })
+            );
+          } catch (e) {}
+          if (typeof writeToIndexedDB === "function") {
+            writeToIndexedDB({ data: state.data, updatedAt: lastSavedAt });
+          }
+
+          fbState.statusText = `取り込み完了 (${formatSavedTime(lastSavedAt)})`;
+          if (typeof renderApp === "function") renderApp();
+          if (forceNotify) showToast("クラウドからデータを取り込みました📥");
+        } catch (err) {
+          console.warn("Firestore pull-only failed:", err);
+          fbState.statusText = "取り込みエラー（通信・ルールを確認）";
+          if (forceNotify) showToast("データ取り込みに失敗しました", "error");
+        } finally {
+          fbState.syncing = false;
+          if (state.mainNav === "settings" && typeof renderApp === "function")
+            renderApp();
         }
       }
 
@@ -7149,9 +7287,15 @@
                   compact ? "w-6 h-6" : "w-8 h-8"
                 )
               : "";
+          const limitCls = compact ? "cal-card-7lines-sm" : "cal-card-7lines";
           blocks.push(`
                               <div class="${padCls} mb-1 rounded-md border break-words whitespace-normal ${textCls} ${clsExtra}" style="${styleAttr}">
-                                ${htmlInner}${photoHtml}
+                                <div class="${limitCls} overflow-hidden pr-0.5">
+                                  ${htmlInner}
+                                </div>
+                                
+
+                                ${photoHtml}
                               </div>
                             `);
         };
@@ -9974,6 +10118,81 @@
         };
       }
 
+      function buildDaySheetPhotoEntriesHtml(rec, dateStr = "") {
+        const rawPhotos = Array.isArray(rec?.photos) ? rec.photos : [];
+        const entries =
+          typeof getPhotoMetaEntriesSafe === "function"
+            ? getPhotoMetaEntriesSafe(rec, dateStr || rec?.date || "")
+            : [];
+        const count = Math.max(rawPhotos.length, entries.length);
+        if (count === 0) return "";
+
+        const cards = [];
+        for (let i = 0; i < count; i++) {
+          const ph = rawPhotos[i];
+          const ent = entries[i] || null;
+          const src =
+            (typeof ph === "string"
+              ? ph
+              : ph?.dataUrl || ph?.src || ph?.url || ph?.image) ||
+            ent?.dataUrl ||
+            "";
+          const locs =
+            Array.isArray(ent?.locations) && ent.locations.length > 0
+              ? ent.locations
+              : Array.isArray(ph?.locations)
+              ? ph.locations.filter(Boolean)
+              : ph?.location
+              ? [ph.location]
+              : [];
+          const memo = (ph?.memo ?? ent?.memo ?? "").trim();
+          const moneyHtml =
+            ent?.moneyEnabled && Number(ent.total) > 0
+              ? `<div class="text-[10.5px] font-bold text-pastel-peachText">💰 ${
+                  ent.moneyType === "income" ? "収入" : "支出"
+                } ${formatYen(ent.total)}</div>`
+              : "";
+
+          cards.push(`
+            <div class="p-2.5 rounded-2xl bg-white/90 border border-cream-200 text-cream-800 space-y-1.5">
+              <div class="text-[10px] font-extrabold text-[#A87544]">写真 ${
+                i + 1
+              } / ${count}</div>
+              ${
+                src
+                  ? `<img src="${esc(src)}" alt="写真${
+                      i + 1
+                    }" class="w-full max-h-64 object-contain rounded-xl bg-cream-50 border border-cream-200 block" />`
+                  : ""
+              }
+              ${
+                locs.length > 0
+                  ? `<div class="flex flex-wrap gap-1">${locs
+                      .map(
+                        (loc) =>
+                          `<span data-open-loc="${esc(
+                            loc
+                          )}" class="px-2 py-0.5 rounded-lg bg-cream-100 border border-cream-300 text-[10px] font-bold underline decoration-dotted cursor-pointer">📍 ${esc(
+                            loc
+                          )}</span>`
+                      )
+                      .join("")}</div>`
+                  : ""
+              }
+              ${moneyHtml}
+              ${
+                memo
+                  ? `<div class="text-[11px] bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/80 whitespace-pre-wrap break-words">📝 ${linkifyTextHtml(
+                      memo
+                    )}</div>`
+                  : ""
+              }
+            </div>
+          `);
+        }
+        return `<div class="mt-2 space-y-2">${cards.join("")}</div>`;
+      }
+
       function openDaySheetModal(dateStr) {
         const rec = getDayRecords(dateStr);
         const hol = getHolidayName(dateStr);
@@ -10518,12 +10737,16 @@
             const c = getColorObj(a.color || meta.defaultColor);
             const ab = renderFavStarBadges(a.favorite, a.rating, false);
             bodyHtml += `
-                                            <div data-sheet-edit="activity" data-sheet-id="${
-                                              a.id
-                                            }" class="p-3 rounded-2xl border mb-2 cursor-pointer shadow-sm cal-card-7lines cell-scroll" style="background:${
+            <div data-sheet-edit="activity" data-sheet-id="${
+              a.id
+            }" class="p-3 rounded-2xl border mb-2 cursor-pointer shadow-sm cell-scroll" style="max-height:680px; overflow-y:auto; background:${
               c.bg
             }; border-color:${c.border}; color:${c.text};">
-                                              <div class="flex items-center justify-between">
+            
+            
+            
+ 
+            <div class="flex items-center justify-between">
                                                 <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${
                                                   meta.icon
                                                 } ${meta.label}</span>
@@ -10647,12 +10870,14 @@
                                                     )}</div>`
                                                 )
                                                 .join("")}
-                                              ${renderSheetCardPhotosHtml(a)}
-                                              ${renderCalendarPhotoMetaSafe(
-                                                a,
-                                                dateStr,
-                                                false
-                                              )}
+                                                ${buildDaySheetPhotoEntriesHtml(
+                                                  a,
+                                                  dateStr
+                                                )}
+
+                                                
+
+
                                               ${
                                                 a.type === "study"
                                                   ? `<button type="button" data-sheet-study-review="${a.id}" class="mt-2 w-full py-1.5 rounded-xl bg-white/85 text-pastel-skyText text-[11px] font-bold border border-blue-200">🔁 2日後・1週間後など復習プランに入れる</button>`
@@ -23414,6 +23639,20 @@
             pv.catFilter && pv.catFilter !== "all" ? [pv.catFilter] : [];
         }
 
+        const mainEl =
+          container.closest("#main-content") ||
+          document.getElementById("main-content");
+        const prevMainScrollTop = mainEl ? mainEl.scrollTop : 0;
+        const prevAnchorKey = pv._scrollAnchorKey || "";
+        const prevAnchorEl = prevAnchorKey
+          ? container.querySelector(
+              `[data-ph-anchor="${CSS.escape(prevAnchorKey)}"]`
+            )
+          : null;
+        const prevAnchorTop = prevAnchorEl
+          ? prevAnchorEl.getBoundingClientRect().top
+          : null;
+
         const isPhotoInRange = (dStr) => {
           if (pv.month) {
             return Boolean(dStr && dStr.startsWith(pv.month));
@@ -23629,123 +23868,8 @@
                                   </div>
                                 </div>
 
-                                ${
-                                  selectedPhoto
-                                    ? (() => {
-                                        const dayData =
-                                          collectDayRecordsAndPhotos(
-                                            selectedPhoto.date
-                                          );
-                                        const dayPhotos =
-                                          dayData.photos.length > 0
-                                            ? dayData.photos
-                                            : [selectedPhoto];
-                                        const dayItems = dayData.items;
 
-                                        return `
-                            <div class="bg-cream-50 rounded-3xl p-3.5 border-2 border-[#C99464] shadow-md space-y-2.5">
-                              <div class="flex items-center justify-between gap-2">
-                                <div class="min-w-0">
-                                  <div class="text-[10.5px] font-extrabold text-[#A87544]">
-                                    📅 ${
-                                      selectedPhoto.date
-                                        ? formatDisplayDate(
-                                            selectedPhoto.date,
-                                            true
-                                          )
-                                        : "日付なし"
-                                    }（全${dayPhotos.length}枚・記録${
-                                          dayItems.length
-                                        }件）
-                                  </div>
-                                  <div class="text-xs font-bold text-cream-800 truncate">${esc(
-                                    selectedPhoto.title ||
-                                      selectedPhoto.name ||
-                                      "記録写真"
-                                  )}</div>
-                                </div>
-
-                                <button id="ph-del-selected-photo" type="button" class="px-2.5 py-1 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold shrink-0">🗑 削除</button>
-                                <button id="ph-close-detail" type="button" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-700 text-[10.5px] font-bold shrink-0">閉じる</button>
-                              </div>
-
-
-      ${(() => {
-        const slides = dayPhotos.map((ph, idx) => {
-          const locs = ph.location
-            ? String(ph.location)
-                .split(/[・、,]/)
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [];
-          const texts = ph.memo ? [ph.memo] : [];
-          return {
-            src: ph.dataUrl,
-            title: ph.title || `写真${idx + 1}`,
-            catLabel: ph.catLabel || "📸 写真",
-            catCls: ph.catCls || "bg-cream-200 text-cream-800",
-            locations: locs,
-            texts,
-          };
-        });
-        return renderPagedPhotoCarouselHtml(
-          slides,
-          selectedPhoto.title || selectedPhoto.name || "記録写真"
-        );
-      })()}
-
-      <div class="bg-white rounded-2xl p-2.5 border border-cream-200 space-y-1">
-        <div class="text-[11px] font-bold text-cream-800">1日の記録一覧</div>
-
-
-
-        ${
-          dayItems.length === 0
-            ? `<div class="text-[11px] text-cream-400">この日の記録はありません</div>`
-            : dayItems
-                .map(
-                  (it) => `
-                                        <div class="text-[11px] text-cream-700 py-1 border-b border-cream-100 last:border-none space-y-0.5">
-                                          <div class="font-bold text-cream-800">${esc(
-                                            it.icon
-                                          )} ${
-                    it.time ? `${esc(it.time)} ` : ""
-                  }${safeLinkifyHtml(it.title)}</div>
-                                          ${
-                                            it.loc
-                                              ? `<div data-open-loc="${esc(
-                                                  it.loc
-                                                )}" class="text-[10px] font-bold text-[#A87544] underline decoration-dotted cursor-pointer">📍${esc(
-                                                  it.loc
-                                                )}</div>`
-                                              : ""
-                                          }
-                                          ${
-                                            it.memos.length > 0
-                                              ? `<div class="text-[10px] text-cream-600 break-words whitespace-pre-wrap">📝 ${it.memos
-                                                  .map((m) =>
-                                                    safeLinkifyHtml(m)
-                                                  )
-                                                  .join(" / ")}</div>`
-                                              : ""
-                                          }
-                                        </div>
-                                      `
-                )
-                .join("")
-        }
-                              </div>
-
-                              ${buildPhotoTabFullDetailHtml(
-                                selectedPhoto,
-                                linkedInfo
-                              )}
-                            </div>
-                          `;
-                                      })()
-                                    : ""
-                                }
-
+                                <!-- 詳細は各「日別枠」のすぐ下に展開表示 -->
 
                                 ${
                                   pv.collageUrl
@@ -23805,114 +23929,194 @@
                                         )
                                       : pv.displayMode === "one"
                                       ? `
-                                        <div class="grid grid-cols-3 gap-2">
+                                        <div class="space-y-2.5">
                                           ${dayEntries
                                             .map(([dStr, phList]) => {
                                               const ph = phList[0];
                                               if (!ph) return "";
+                                              const isOpen =
+                                                pv.expandedKey ===
+                                                  `one:${dStr}` ||
+                                                (selectedPhoto &&
+                                                  selectedPhoto.date === dStr &&
+                                                  pv.expandedKey !==
+                                                    `close:${dStr}`);
+                                              const activePh =
+                                                (selectedPhoto &&
+                                                  selectedPhoto.date === dStr &&
+                                                  selectedPhoto) ||
+                                                ph;
                                               return `
-                                                <button type="button" data-ph-select="${
-                                                  ph.id
-                                                }" class="rounded-2xl overflow-hidden border-2 bg-white text-left transition ${
-                                                selectedPhoto &&
-                                                selectedPhoto.id === ph.id
+                                                <div data-ph-anchor="one:${esc(
+                                                  dStr
+                                                )}" class="space-y-1.5">
+                                                  <button type="button" data-ph-one-box="${esc(
+                                                    dStr
+                                                  )}" data-ph-id="${esc(
+                                                ph.id
+                                              )}" class="w-full rounded-2xl overflow-hidden border-2 bg-white text-left transition p-2 flex gap-2.5 items-center ${
+                                                isOpen
                                                   ? "border-[#C99464] ring-2 ring-[#C99464]"
                                                   : "border-cream-200"
                                               }">
-                                                  <div class="relative">
-                                                    <img src="${
-                                                      ph.dataUrl
-                                                    }" alt="${esc(
+                                                    <div class="relative w-24 h-24 shrink-0 rounded-xl overflow-hidden bg-cream-50">
+                                                      <img src="${
+                                                        ph.dataUrl
+                                                      }" alt="${esc(
                                                 ph.title || ph.name || "写真"
-                                              )}" class="w-full h-24 object-cover block" />
-                                                    <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold shadow-xs ${
-                                                      ph.catCls
-                                                    }">${esc(
+                                              )}" class="w-full h-full object-cover block" />
+                                                      <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold shadow-xs ${
+                                                        ph.catCls
+                                                      }">${esc(
                                                 ph.catLabel
                                               )}</span>
-                                                    ${
-                                                      phList.length > 1
-                                                        ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[8.5px] font-bold">+${
-                                                            phList.length - 1
-                                                          }</span>`
-                                                        : ""
-                                                    }
-                                                  </div>
-                                                  <div class="p-1.5">
-                                                    <div class="text-[9.5px] font-bold text-[#A87544] truncate">${esc(
-                                                      dStr === "日付なし"
-                                                        ? "日付なし"
-                                                        : formatDisplayDate(
-                                                            dStr,
-                                                            true
-                                                          )
-                                                    )}</div>
-                                                    <div class="text-[10px] font-bold text-cream-800 truncate">${esc(
-                                                      ph.title ||
-                                                        ph.name ||
-                                                        "写真"
-                                                    )}</div>
-                                                  </div>
-                                                </button>
+                                                      ${
+                                                        phList.length > 1
+                                                          ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[8.5px] font-bold">+${
+                                                              phList.length - 1
+                                                            }</span>`
+                                                          : ""
+                                                      }
+                                                    </div>
+                                                    <div class="flex-1 min-w-0">
+                                                      <div class="text-[10.5px] font-bold text-[#A87544] truncate">${esc(
+                                                        dStr === "日付なし"
+                                                          ? "日付なし"
+                                                          : formatDisplayDate(
+                                                              dStr,
+                                                              true
+                                                            )
+                                                      )}</div>
+                                                      <div class="text-xs font-bold text-cream-800 truncate">${esc(
+                                                        ph.title ||
+                                                          ph.name ||
+                                                          "写真"
+                                                      )}</div>
+                                                      <div class="text-[10px] text-cream-500 mt-1">${
+                                                        isOpen
+                                                          ? "▲ 詳細を閉じる"
+                                                          : "▼ タップで詳細"
+                                                      }</div>
+                                                    </div>
+                                                  </button>
+                                                  ${
+                                                    isOpen
+                                                      ? buildPhotoInlineDetailPanelHtml(
+                                                          dStr,
+                                                          phList,
+                                                          activePh,
+                                                          `one:${dStr}`
+                                                        )
+                                                      : ""
+                                                  }
+                                                </div>
                                               `;
                                             })
                                             .join("")}
                                         </div>
                                       `
-                                      : dayEntries
-                                          .map(
-                                            ([dStr, phList]) => `
-                                        <div class="rounded-2xl p-2.5 bg-white border-2 border-[#C99464]/60 space-y-2">
-                                          <div class="flex items-center justify-between text-[11px] font-bold text-cream-700 pb-1 border-b border-cream-200">
-                                            <span>📅 ${
-                                              dStr === "日付なし"
-                                                ? "日付未設定"
-                                                : formatDisplayDate(dStr, true)
-                                            }</span>
-                                            <span class="text-[10px] text-[#A87544]">全${
-                                              phList.length
-                                            }枚</span>
-                                          </div>
-                                          <div class="grid grid-cols-3 gap-2">
-                                            ${phList
-                                              .map(
-                                                (ph) => `
-                                              <button type="button" data-ph-select="${
-                                                ph.id
-                                              }" class="rounded-2xl overflow-hidden border-2 bg-cream-50 text-left transition ${
-                                                  selectedPhoto &&
-                                                  selectedPhoto.id === ph.id
-                                                    ? "border-[#C99464] ring-2 ring-[#C99464]"
-                                                    : "border-cream-200"
-                                                }">
-                                                <div class="relative">
-                                                  <img src="${
-                                                    ph.dataUrl
-                                                  }" alt="${esc(
-                                                  ph.title || ph.name || "写真"
-                                                )}" class="w-full h-24 object-cover block" />
-                                                  <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold shadow-xs ${
-                                                    ph.catCls
-                                                  }">${esc(ph.catLabel)}</span>
+                                      : `
+                                        <div class="space-y-2.5">
+                                          ${dayEntries
+                                            .map(([dStr, phList]) => {
+                                              const isOpen =
+                                                pv.expandedKey ===
+                                                  `all:${dStr}` ||
+                                                (selectedPhoto &&
+                                                  selectedPhoto.date === dStr &&
+                                                  pv.expandedKey !==
+                                                    `close:${dStr}`);
+                                              const activePh =
+                                                (selectedPhoto &&
+                                                  selectedPhoto.date === dStr &&
+                                                  selectedPhoto) ||
+                                                phList[0];
+                                              return `
+                                                <div data-ph-anchor="all:${esc(
+                                                  dStr
+                                                )}" class="space-y-1.5">
+                                                  <div data-ph-day-box="${esc(
+                                                    dStr
+                                                  )}" class="rounded-2xl p-2.5 bg-white border-2 cursor-pointer transition space-y-2 ${
+                                                isOpen
+                                                  ? "border-[#C99464] ring-2 ring-[#C99464]/70"
+                                                  : "border-[#C99464]/60"
+                                              }">
+                                                    <div class="flex items-center justify-between text-[11px] font-bold text-cream-700 pb-1 border-b border-cream-200">
+                                                      <span>📅 ${
+                                                        dStr === "日付なし"
+                                                          ? "日付未設定"
+                                                          : formatDisplayDate(
+                                                              dStr,
+                                                              true
+                                                            )
+                                                      }</span>
+                                                      <span class="text-[10px] text-[#A87544]">全${
+                                                        phList.length
+                                                      }枚 ${
+                                                isOpen ? "▲" : "▼"
+                                              }</span>
+                                                    </div>
+                                                    <div class="grid grid-cols-3 gap-2">
+                                                      ${phList
+                                                        .map(
+                                                          (ph) => `
+                                                        <div class="rounded-2xl overflow-hidden border-2 bg-cream-50 text-left ${
+                                                          activePh &&
+                                                          activePh.id ===
+                                                            ph.id &&
+                                                          isOpen
+                                                            ? "border-[#C99464]"
+                                                            : "border-cream-200"
+                                                        }">
+                                                          <div class="relative">
+                                                            <img src="${
+                                                              ph.dataUrl
+                                                            }" alt="${esc(
+                                                            ph.title ||
+                                                              ph.name ||
+                                                              "写真"
+                                                          )}" class="w-full h-24 object-cover block" />
+                                                            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold shadow-xs ${
+                                                              ph.catCls
+                                                            }">${esc(
+                                                            ph.catLabel
+                                                          )}</span>
+                                                          </div>
+                                                          <div class="p-1.5">
+                                                            <div class="text-[10px] font-bold text-cream-800 truncate">${esc(
+                                                              ph.title ||
+                                                                ph.name ||
+                                                                "写真"
+                                                            )}</div>
+                                                          </div>
+                                                        </div>
+                                                      `
+                                                        )
+                                                        .join("")}
+                                                    </div>
+                                                  </div>
+                                                  ${
+                                                    isOpen
+                                                      ? buildPhotoInlineDetailPanelHtml(
+                                                          dStr,
+                                                          phList,
+                                                          activePh,
+                                                          `all:${dStr}`
+                                                        )
+                                                      : ""
+                                                  }
                                                 </div>
-                                                <div class="p-1.5">
-                                                  <div class="text-[10px] font-bold text-cream-800 truncate">${esc(
-                                                    ph.title ||
-                                                      ph.name ||
-                                                      "写真"
-                                                  )}</div>
-                                                </div>
-                                              </button>
-                                            `
-                                              )
-                                              .join("")}
-                                          </div>
+                                              `;
+                                            })
+                                            .join("")}
                                         </div>
                                       `
-                                          )
-                                          .join("")
                                   }
-                                </div>
+                                  
+                                  
+                                  
+                                  </div>
                               </div>
                             `;
 
@@ -24041,6 +24245,54 @@
             pv.selectedId = btn.dataset.phSelect;
             pv.ocrText = "";
             renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-day-box]").forEach((box) => {
+          box.onclick = () => {
+            const dStr = box.dataset.phDayBox;
+            if (pv.expandedDate === dStr) {
+              pv.expandedDate = "";
+              pv.selectedId = "";
+            } else {
+              pv.expandedDate = dStr;
+              const firstPh = filtered.find(
+                (p) => (p.date || "日付なし") === dStr
+              );
+              pv.selectedId = firstPh ? firstPh.id : "";
+            }
+            pv.ocrText = "";
+            renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-day-close]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            pv.expandedDate = "";
+            pv.selectedId = "";
+            renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-del-inline]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const phId = btn.dataset.phDelInline;
+            const dStr = btn.dataset.phDelDate || "";
+            const target = filtered.find((p) => p.id === phId);
+            if (!target) return;
+            const ok =
+              typeof deletePhotoAndSync === "function"
+                ? deletePhotoAndSync(target, target.date || dStr)
+                : typeof removeDuplicatePhotoEverywhere === "function"
+                ? removeDuplicatePhotoEverywhere(target, target.date || dStr)
+                : false;
+            if (ok) {
+              pv.selectedId = "";
+              renderPhotoManagerView(container);
+              showToast("写真を削除しました🗑");
+            }
           };
         });
 
@@ -24178,6 +24430,275 @@
             }
           };
         }
+        container.querySelectorAll("[data-ph-one-box]").forEach((btn) => {
+          btn.onclick = () => {
+            const dStr = btn.dataset.phOneBox;
+            const key = `one:${dStr}`;
+            pv._scrollAnchorKey = key;
+            if (pv.expandedKey === key) {
+              pv.expandedKey = `close:${dStr}`;
+              pv.selectedId = "";
+            } else {
+              pv.expandedKey = key;
+              pv.selectedId = btn.dataset.phId || "";
+            }
+            pv.ocrText = "";
+            renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-day-box]").forEach((box) => {
+          box.onclick = () => {
+            const dStr = box.dataset.phDayBox;
+            const key = `all:${dStr}`;
+            pv._scrollAnchorKey = key;
+            if (pv.expandedKey === key) {
+              pv.expandedKey = `close:${dStr}`;
+              pv.selectedId = "";
+            } else {
+              pv.expandedKey = key;
+              const firstPh = filtered.find(
+                (p) => (p.date || "日付なし") === dStr
+              );
+              pv.selectedId = firstPh ? firstPh.id : "";
+            }
+            pv.ocrText = "";
+            renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-inline-close]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const key = btn.dataset.phInlineClose || "";
+            const dStr = btn.dataset.phDateKey || "";
+            pv._scrollAnchorKey = key;
+            pv.expandedKey = `close:${dStr}`;
+            pv.selectedId = "";
+            renderPhotoManagerView(container);
+          };
+        });
+
+        container.querySelectorAll("[data-ph-del-inline]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const phId = btn.dataset.phDelInline;
+            const dStr = btn.dataset.phDelDate || "";
+            const target = filtered.find((p) => p.id === phId);
+            if (!target) return;
+            const ok =
+              typeof deletePhotoAndSync === "function"
+                ? deletePhotoAndSync(target, target.date || dStr)
+                : typeof removeDuplicatePhotoEverywhere === "function"
+                ? removeDuplicatePhotoEverywhere(target, target.date || dStr)
+                : false;
+            if (ok) {
+              pv.selectedId = "";
+              renderPhotoManagerView(container);
+              showToast("写真を削除しました🗑");
+            }
+          };
+        });
+
+        requestAnimationFrame(() => {
+          if (!mainEl) return;
+          if (prevAnchorKey && prevAnchorTop !== null) {
+            const nextAnchorEl = container.querySelector(
+              `[data-ph-anchor="${CSS.escape(prevAnchorKey)}"]`
+            );
+            if (nextAnchorEl) {
+              const delta =
+                nextAnchorEl.getBoundingClientRect().top - prevAnchorTop;
+              mainEl.scrollTop = Math.max(0, prevMainScrollTop + delta);
+              return;
+            }
+          }
+          mainEl.scrollTop = prevMainScrollTop;
+        });
+      }
+
+      function buildPhotoInlineDetailPanelHtml(
+        dStr,
+        phList,
+        activePh,
+        anchorKey
+      ) {
+        const dayData =
+          typeof collectDayRecordsAndPhotos === "function"
+            ? collectDayRecordsAndPhotos(dStr)
+            : { items: [] };
+        const dayItems = Array.isArray(dayData.items) ? dayData.items : [];
+        const dayPhotos =
+          Array.isArray(phList) && phList.length > 0
+            ? phList
+            : [activePh].filter(Boolean);
+        const targetPh = activePh || dayPhotos[0];
+        if (!targetPh) return "";
+
+        const linkedInfo =
+          targetPh.recKind && targetPh.recId
+            ? (() => {
+                const listMap = {
+                  schedule: state.data.schedules || [],
+                  todo: state.data.todos || [],
+                  health: state.data.healthLogs || [],
+                  money: state.data.moneyLogs || [],
+                  activity: state.data.activityLogs || [],
+                };
+                const foundRec = (listMap[targetPh.recKind] || []).find(
+                  (x) => x.id === targetPh.recId
+                );
+                return foundRec
+                  ? {
+                      kind: targetPh.recKind,
+                      label: targetPh.catLabel,
+                      rec: foundRec,
+                    }
+                  : null;
+              })()
+            : typeof findRecordByPhotoSrc === "function"
+            ? findRecordByPhotoSrc(targetPh.dataUrl)
+            : null;
+
+        const mainRec = linkedInfo?.rec || null;
+        const mainTitle = String(
+          mainRec?.title || mainRec?.category || ""
+        ).trim();
+        const mainLoc = String(
+          mainRec?.location || targetPh?.location || ""
+        ).trim();
+        const otherItems = dayItems.filter((it) => {
+          if (!it) return false;
+          if (mainRec && it.id === mainRec.id) return false;
+          const sameTitle =
+            mainTitle && String(it.title || "").trim() === mainTitle;
+          const sameLoc = mainLoc && String(it.loc || "").trim() === mainLoc;
+          return !(sameTitle && sameLoc);
+        });
+
+        const dayMemos = Array.from(
+          new Set(
+            dayItems.flatMap((it) =>
+              Array.isArray(it?.memos) ? it.memos.filter(Boolean) : []
+            )
+          )
+        );
+        const dayTitles = Array.from(
+          new Set(
+            dayItems.map((it) => String(it?.title || "").trim()).filter(Boolean)
+          )
+        );
+
+        const slides = dayPhotos.map((ph, idx) => {
+          const locs = ph.location
+            ? String(ph.location)
+                .split(/[・、,]/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [];
+          const phTexts = [];
+          if (ph.memo) phTexts.push(String(ph.memo).trim());
+          if (phTexts.length === 0 && dayMemos.length > 0) {
+            phTexts.push(...dayMemos);
+          }
+          if (phTexts.length === 0) {
+            const fallbackTitle =
+              String(ph.title || "").trim() ||
+              dayTitles[idx] ||
+              dayTitles[0] ||
+              "";
+            if (fallbackTitle) phTexts.push(fallbackTitle);
+          }
+          return {
+            src: ph.dataUrl,
+            title: ph.title || `写真${idx + 1}`,
+            catLabel: ph.catLabel || "📸 写真",
+            catCls: ph.catCls || "bg-cream-200 text-cream-800",
+            locations: locs,
+            texts: Array.from(new Set(phTexts)),
+          };
+        });
+
+        return `
+          <div class="bg-cream-50 rounded-3xl p-3 border-2 border-[#C99464] shadow-md space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10.5px] font-extrabold text-[#A87544]">
+                  📅 ${
+                    dStr === "日付なし"
+                      ? "日付未設定"
+                      : formatDisplayDate(dStr, true)
+                  }（全${dayPhotos.length}枚・記録${dayItems.length}件）
+                </div>
+                <div class="text-xs font-bold text-cream-800 truncate">${esc(
+                  targetPh.title || targetPh.name || "記録写真"
+                )}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-ph-del-inline="${esc(
+                  targetPh.id
+                )}" data-ph-del-date="${esc(
+          dStr
+        )}" class="px-2.5 py-1 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold">🗑 削除</button>
+                <button type="button" data-ph-inline-close="${esc(
+                  anchorKey
+                )}" data-ph-date-key="${esc(
+          dStr
+        )}" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-700 text-[10.5px] font-bold">閉じる</button>
+              </div>
+            </div>
+
+            ${
+              typeof renderPagedPhotoCarouselHtml === "function"
+                ? renderPagedPhotoCarouselHtml(
+                    slides,
+                    targetPh.title || targetPh.name || "記録写真"
+                  )
+                : ""
+            }
+
+            ${
+              otherItems.length > 0
+                ? `
+              <div class="bg-white rounded-2xl p-2.5 border border-cream-200 space-y-1">
+                <div class="text-[11px] font-bold text-cream-800">その他の記録（${
+                  otherItems.length
+                }件）</div>
+                ${otherItems
+                  .map(
+                    (it) => `
+                  <div class="text-[11px] text-cream-700 py-1 border-b border-cream-100 last:border-none space-y-0.5">
+                    <div class="font-bold text-cream-800">${esc(it.icon)} ${
+                      it.time ? `${esc(it.time)} ` : ""
+                    }${safeLinkifyHtml(it.title)}</div>
+                    ${
+                      it.loc
+                        ? `<div data-open-loc="${esc(
+                            it.loc
+                          )}" class="text-[10px] font-bold text-[#A87544] underline decoration-dotted cursor-pointer">📍${esc(
+                            it.loc
+                          )}</div>`
+                        : ""
+                    }
+                    ${
+                      it.memos.length > 0
+                        ? `<div class="text-[10px] text-cream-600 break-words whitespace-pre-wrap">📝 ${it.memos
+                            .map((m) => safeLinkifyHtml(m))
+                            .join(" / ")}</div>`
+                        : ""
+                    }
+                  </div>
+                `
+                  )
+                  .join("")}
+              </div>
+            `
+                : ""
+            }
+
+            ${buildPhotoTabFullDetailHtml(targetPh, linkedInfo)}
+          </div>
+        `;
       }
 
       function getPhotoCategoryMeta(kind, rec) {
@@ -26373,14 +26894,22 @@
                                             ${
                                               fbState.syncId
                                                 ? `
-                                              <div class="grid grid-cols-2 gap-1.5">
-                                                <button id="btn-fb-sync-now" type="button" class="py-2 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold active:scale-95 transition">🔄 今すぐ同期する</button>
-                                                <button id="btn-fb-logout" type="button" class="py-2 rounded-2xl bg-white border border-cream-300 text-cream-700 text-xs font-bold active:scale-95 transition">ID解除</button>
+                                              <div class="space-y-1.5">
+                                                <div class="grid grid-cols-2 gap-1.5">
+                                                  <button id="btn-fb-push-now" type="button" class="py-2 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold active:scale-95 transition">☁️ 今すぐデータ保存</button>
+                                                  <button id="btn-fb-pull-now" type="button" class="py-2 rounded-2xl bg-[#8BA88E] text-white text-xs font-bold active:scale-95 transition">📥 データ取り込み</button>
+                                                </div>
+                                                <button id="btn-fb-logout" type="button" class="w-full py-2 rounded-2xl bg-white border border-cream-300 text-cream-700 text-xs font-bold active:scale-95 transition">ID解除</button>
                                               </div>
                                             `
                                                 : ""
                                             }
-                                          </section>
+                                            
+                                            
+   
+   
+   
+                                            </section>
 
 
 
@@ -26729,8 +27258,33 @@
         }
         const fbLogoutBtn = document.getElementById("btn-fb-logout");
         if (fbLogoutBtn) fbLogoutBtn.onclick = clearSyncUserId;
-        const fbSyncBtn = document.getElementById("btn-fb-sync-now");
-        if (fbSyncBtn) fbSyncBtn.onclick = () => pullFromFirestoreIfNewer(true);
+        const fbPushBtn = document.getElementById("btn-fb-push-now");
+        if (fbPushBtn) {
+          fbPushBtn.onclick = async () => {
+            if (!fbState.db || !fbState.syncId) {
+              await initFirebaseBackground();
+            }
+            if (!fbState.db || !fbState.syncId) {
+              showToast("クラウドに接続できませんでした", "error");
+              return;
+            }
+            await pushToFirestoreNow();
+            showToast("端末のデータをクラウドへ保存しました☁️");
+          };
+        }
+
+        const fbPullBtn = document.getElementById("btn-fb-pull-now");
+        if (fbPullBtn) {
+          fbPullBtn.onclick = () => {
+            showConfirmDialog(
+              "データ取り込み",
+              "クラウドのデータで現在の端末データを上書き取り込みしますか？",
+              async () => {
+                await pullFromFirestoreOnly(true);
+              }
+            );
+          };
+        }
 
         const openStartupNowBtn = document.getElementById(
           "btn-open-startup-now"
@@ -33147,21 +33701,53 @@
                     }
                   }
                 }
+                const collectMoneyPhotos = (arr) =>
+                  cleanPhotosForSave(arr, dateStr).map((rawPh) => {
+                    const ph =
+                      typeof ensurePhotoMetaShape === "function"
+                        ? ensurePhotoMetaShape(rawPh)
+                        : rawPh;
+                    if (!ph || typeof ph !== "object") return rawPh;
+                    const items = Array.isArray(ph.money?.items)
+                      ? ph.money.items
+                          .map((it) => ({
+                            name: String(it?.name || "").trim(),
+                            amount: Number(it?.amount) || 0,
+                          }))
+                          .filter((it) => it.name || it.amount > 0)
+                      : [];
+                    const total = items.reduce((s, it) => s + it.amount, 0);
+                    const enabled = Boolean(ph.money?.enabled) || total > 0;
+                    return {
+                      ...ph,
+                      money: {
+                        ...(ph.money || {}),
+                        enabled,
+                        type: ph.money?.type || "expense",
+                        category: ph.money?.category || "食費",
+                        paymentMethod: ph.money?.paymentMethod || "現金",
+                        items,
+                        total,
+                      },
+                    };
+                  });
+
                 const tempRecord = {
                   id: recId,
                   date: dateStr,
                   time: form.time || "",
                   title: titleFallback || form.title || "",
                   locations: cleanLocations,
-                  photos: cleanPhotosForSave(mainPhotos, dateStr),
+                  photos: collectMoneyPhotos(mainPhotos),
 
                   activityItems:
                     activeType === "activity"
                       ? (form.activityItems || []).map((ai) => ({
                           ...ai,
-                          photos: cleanPhotosForSave(ai.photos, form.date),
+                          photos: collectMoneyPhotos(ai.photos),
                         }))
                       : [],
+
                   withMoneyEntries:
                     activeType === "activity" && form.withMoney
                       ? (form.withMoneyEntries || []).map((wm) => ({
@@ -33632,7 +34218,33 @@
                   Array.isArray(v) ? v.some(Boolean) : Boolean(v)
                 ),
                 overviewFields: ovFields,
-                photos: cleanPhotosForSave(form.photos, form.date),
+                photos: cleanPhotosForSave(form.photos, form.date).map(
+                  (rawPh) => {
+                    const ph =
+                      typeof ensurePhotoMetaShape === "function"
+                        ? ensurePhotoMetaShape(rawPh)
+                        : rawPh;
+                    if (!ph || typeof ph !== "object") return rawPh;
+                    const items = Array.isArray(ph.money?.items)
+                      ? ph.money.items
+                          .map((it) => ({
+                            name: String(it?.name || "").trim(),
+                            amount: Number(it?.amount) || 0,
+                          }))
+                          .filter((it) => it.name || it.amount > 0)
+                      : [];
+                    const total = items.reduce((s, it) => s + it.amount, 0);
+                    return {
+                      ...ph,
+                      money: {
+                        ...(ph.money || {}),
+                        enabled: Boolean(ph.money?.enabled) || total > 0,
+                        items,
+                        total,
+                      },
+                    };
+                  }
+                ),
 
                 favoriteFolder: form.favoriteFolder || "お気に入り",
               };
