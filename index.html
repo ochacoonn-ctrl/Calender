@@ -1665,11 +1665,26 @@
       #infinite-cal-wrap .cal-card-7lines {
         max-height: calc(1.35em * 7) !important;
       }
+      /* 3ヶ月・1ヶ月タブ：写真を縦3行（3列）まで＋あふれた分は横スクロール */
       #infinite-cal-wrap [data-open-day] .cal-photo-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-top: 4px;
+        display: grid !important;
+        grid-template-rows: repeat(3, 40px) !important;
+        grid-auto-flow: column !important;
+        grid-auto-columns: 40px !important;
+        gap: 4px !important;
+        margin-top: 4px !important;
+        max-height: calc(40px * 3 + 4px * 2) !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+      }
+
+      #infinite-cal-wrap [data-open-day] .cal-photo-list img {
+        width: 40px !important;
+        height: 40px !important;
+        flex: 0 0 auto !important;
       }
 
       /* 4日タブ：余白をほぼなくして縦の詰まりを解消 */
@@ -1704,10 +1719,26 @@
         padding-left: 3px !important;
         padding-right: 3px !important;
       }
-      [data-cal-date] [data-edit-type] img {
-        width: 34px !important;
-        height: 34px !important;
-        border-radius: 6px !important;
+      /* 写真の横スクロール帯（1日タブ・4日タブ共通） */
+      .cal-photo-strip {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        gap: 6px;
+        margin-top: 6px;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+      }
+
+      /* 4日タブ：写真を w-16 h-16（64px）で横スクロール表示 */
+      [data-cal-date] [data-edit-type] .cal-photo-strip img {
+        width: 4rem !important; /* w-16 = 64px */
+        height: 4rem !important; /* h-16 = 64px */
+        border-radius: 10px !important;
+        flex: 0 0 auto !important;
       }
       [data-cal-date] [data-quick-add] {
         margin-top: 3px !important;
@@ -1715,7 +1746,7 @@
         padding-bottom: 3px !important;
       }
 
-      /* 4日タブ：記録カードの横幅を広げて折り返しを減らす＋横スクロール禁止・縦スクロールのみ */
+      /* 4日タブ：記録カードの横幅を広げて折り返しを減らす＋縦スクロール維持 */
       [data-cal-date] .grid-cols-4 > [data-cal-date] {
         padding-left: 1px !important;
         padding-right: 1px !important;
@@ -1733,9 +1764,36 @@
         overscroll-behavior-y: contain;
         touch-action: pan-y;
       }
-      [data-cal-date] [data-edit-type] .overflow-x-auto {
+      /* .cal-photo-strip だけは横スクロールを許可 */
+      [data-cal-date] [data-edit-type] .overflow-x-auto:not(.cal-photo-strip) {
         overflow-x: hidden !important;
         flex-wrap: wrap !important;
+      }
+
+      /* 入力モーダル：写真追加・メタ編集中も縦スクロールを途切れさせない */
+      #modal-root #f-form-scroll,
+      #modal-root .cell-scroll {
+        touch-action: pan-y;
+        overscroll-behavior-y: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      #modal-root [data-photo-meta-group],
+      #modal-root [data-photo-meta-group] textarea,
+      #modal-root [data-photo-meta-group] input {
+        touch-action: pan-y;
+      }
+
+      /* 横スクロール帯だけは横パンを許可 */
+      #modal-root .cal-photo-strip,
+      #modal-root .no-scrollbar {
+        touch-action: pan-x pan-y;
+      }
+
+      /* 写真追加モーダル内：メモ欄やカードの上でも本体がスムーズに縦スクロールできるようにする */
+      #modal-root #f-form-scroll [data-photo-meta-group] textarea.cell-scroll {
+        overflow-y: visible !important;
+        min-height: 4.5rem;
       }
     </style>
   </head>
@@ -6154,7 +6212,7 @@
           .filter(Boolean);
         if (valid.length === 0) return "";
         return `
-                              <div class="flex flex-wrap gap-1.5 mt-1.5">
+                              <div class="cal-photo-strip no-scrollbar">
                                 ${valid
                                   .map(
                                     (src, idx) => `
@@ -7529,7 +7587,7 @@
                 : (ph && (ph.dataUrl || ph.src || ph.url || ph.image)) || ""
             )
             .filter(Boolean);
-          const imgSize = compact ? "w-10 h-10" : "w-12 h-12";
+          const imgSize = compact ? "w-10 h-10" : "w-10 h-10";
           const photoHtml =
             validPhotos.length > 0
               ? `<div class="cal-photo-list">${validPhotos
@@ -33306,8 +33364,13 @@
                             `;
 
           const curScrollEl = document.getElementById("f-form-scroll");
-          if (curScrollEl && prevScrollTop > 0)
+          if (curScrollEl && prevScrollTop > 0) {
             curScrollEl.scrollTop = prevScrollTop;
+            requestAnimationFrame(() => {
+              const el = document.getElementById("f-form-scroll");
+              if (el) el.scrollTop = prevScrollTop;
+            });
+          }
 
           function recalcAllWmTotal() {
             let t = 0;
