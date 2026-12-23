@@ -1770,30 +1770,62 @@
         flex-wrap: wrap !important;
       }
 
-      /* 入力モーダル：写真追加・メタ編集中も縦スクロールを途切れさせない */
-      #modal-root #f-form-scroll,
-      #modal-root .cell-scroll {
-        touch-action: pan-y;
-        overscroll-behavior-y: contain;
+      /* 入力モーダル：写真ありでも1回スクロール後にロックされないようにする */
+      #modal-root {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+
+      #modal-root #f-form-scroll {
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
         -webkit-overflow-scrolling: touch;
-      }
-
-      #modal-root [data-photo-meta-group],
-      #modal-root [data-photo-meta-group] textarea,
-      #modal-root [data-photo-meta-group] input {
+        overscroll-behavior: auto !important;
+        overflow-anchor: none;
         touch-action: pan-y;
       }
 
-      /* 横スクロール帯だけは横パンを許可 */
+      /* 写真メタ欄は横スクロールを使わず、縦3枚を1つの塊として扱う */
+      #modal-root [data-photo-meta-group],
+      #modal-root [data-photo-meta-group] > div,
+      #modal-root [data-photo-meta-group] textarea,
+      #modal-root [data-photo-meta-group] input,
+      #modal-root [data-photo-meta-group] select {
+        overflow: visible !important;
+        overscroll-behavior: auto !important;
+        touch-action: pan-y;
+      }
+
+      #modal-root [data-photo-meta-group] img {
+        pointer-events: none;
+      }
+
+      /* 横スクロール帯だけは横パンを許可（スナップ解除で引っかかり防止） */
       #modal-root .cal-photo-strip,
       #modal-root .no-scrollbar {
+        scroll-snap-type: none !important;
+        overscroll-behavior-x: contain;
         touch-action: pan-x pan-y;
       }
 
-      /* 写真追加モーダル内：メモ欄やカードの上でも本体がスムーズに縦スクロールできるようにする */
-      #modal-root #f-form-scroll [data-photo-meta-group] textarea.cell-scroll {
-        overflow-y: visible !important;
-        min-height: 4.5rem;
+      /* 写真エリアの縦スクロール反応範囲を広げる */
+      #modal-root #f-form-scroll [id$="-ph-paste-zone"],
+      #modal-root #f-form-scroll [data-photo-meta-group],
+      #modal-root #f-form-scroll [data-photo-meta-group] > div,
+      #modal-root #f-form-scroll [data-photo-meta-group] label {
+        touch-action: pan-y !important;
+      }
+
+      #modal-root #f-form-scroll img[alt],
+      #modal-root #f-form-scroll [data-photo-meta-group] img {
+        pointer-events: none;
+        touch-action: pan-y !important;
+      }
+
+      /* 写真メタカード内の余白を少し広げて指が逃げるのを減らす */
+      #modal-root #f-form-scroll [data-photo-meta-group] > div > div {
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
       }
     </style>
   </head>
@@ -10302,13 +10334,29 @@
           .forEach((el) => {
             el.onclick = (e) => {
               e.stopPropagation();
-              openEntryModal(
-                el.dataset.editType,
-                el.dataset.editId,
-                el.dataset.editDate || state.focusDate
-              );
+              const kind = el.dataset.editType;
+              const id = el.dataset.editId;
+              const dStr = el.dataset.editDate || state.focusDate;
+              const rec =
+                typeof findRecordByKindAndId === "function"
+                  ? findRecordByKindAndId(kind, id)
+                  : null;
+              const photos =
+                rec && typeof getRecordPhotoSrcList === "function"
+                  ? getRecordPhotoSrcList(rec)
+                  : [];
+
+              if (
+                photos.length > 0 &&
+                typeof openAnalyticsRecordDetailModal === "function"
+              ) {
+                openAnalyticsRecordDetailModal(kind, id, dStr);
+              } else {
+                openEntryModal(kind, id, dStr);
+              }
             };
           });
+
         container.querySelectorAll("[data-quick-add]").forEach((btn) => {
           btn.onclick = (e) => {
             e.stopPropagation();
@@ -17707,7 +17755,7 @@
 
             const locButtonsHtml =
               locs.length > 0
-                ? `<div class="flex flex-wrap gap-1">
+                ? `<div class="flex flex-wrap gap-1 justify-center">
                           ${locs
                             .map(
                               (loc) =>
@@ -17723,7 +17771,7 @@
 
             const textsHtml =
               texts.length > 0
-                ? `<div class="space-y-1">
+                ? `<div class="space-y-1 w-full">
                           ${texts
                             .map(
                               (txt) =>
@@ -17737,11 +17785,11 @@
                             )
                             .join("")}
                         </div>`
-                : `<div class="text-[10.5px] text-cream-400">文章なし</div>`;
+                : `<div class="text-[10.5px] text-cream-400 text-center">文章なし</div>`;
 
             return `
-                    <div class="w-full shrink-0 snap-center rounded-2xl bg-white border border-cream-200 p-2.5 space-y-2">
-                      <div class="flex items-center justify-between gap-2">
+                    <div class="w-full shrink-0 snap-center rounded-2xl bg-white border border-cream-200 p-2.5 flex flex-col justify-between gap-2">
+                      <div class="flex items-center justify-between gap-2 w-full">
                         <div class="flex items-center gap-1.5 min-w-0">
                           <span class="text-[10px] font-extrabold text-[#A87544] shrink-0">写真 ${
                             idx + 1
@@ -17763,24 +17811,26 @@
 
                       ${
                         src
-                          ? `<div class="w-full h-56 rounded-xl bg-cream-50 border border-cream-200/70 flex items-center justify-center overflow-hidden p-1.5">
+                          ? `<div class="w-full min-h-[220px] flex-1 rounded-xl bg-cream-50 border border-cream-200/70 flex items-center justify-center overflow-hidden p-2 my-auto">
                               <img src="${esc(src)}" alt="${esc(
                               title
-                            )}" class="max-h-full max-w-full w-auto h-auto object-contain rounded block select-none" />
+                            )}" class="max-h-[260px] max-w-full w-auto h-auto object-contain rounded block select-none mx-auto" />
                             </div>`
                           : ""
                       }
 
-                      ${locButtonsHtml}
-                      ${moneyHtml}
-                      ${textsHtml}
+                      <div class="space-y-1.5 w-full">
+                        ${locButtonsHtml}
+                        ${moneyHtml}
+                        ${textsHtml}
+                      </div>
                     </div>
                   `;
           })
           .join("");
 
         return `
-                <div class="flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth overscroll-x-contain touch-pan-x no-scrollbar pt-1 pb-1">
+                <div class="flex items-stretch gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth overscroll-x-contain touch-pan-x no-scrollbar pt-1 pb-1">
                   ${pagesHtml}
                 </div>
               `;
@@ -17792,7 +17842,12 @@
         altLabel = "記録写真"
       ) {
         if (!rec || typeof rec !== "object") return "";
-        const rawPhotos = Array.isArray(rec.photos) ? rec.photos : [];
+        const rawPhotos =
+          typeof getCombinedPhotosForItem === "function"
+            ? getCombinedPhotosForItem(rec)
+            : Array.isArray(rec.photos)
+            ? rec.photos
+            : [];
         const entries =
           typeof getPhotoMetaEntriesSafe === "function"
             ? getPhotoMetaEntriesSafe(rec, dateStr || rec.date || "")
@@ -29861,146 +29916,6 @@
           };
         }
 
-        function renderAllPhotoMetaEditorsHtml(prefix, photos) {
-          const arr = Array.isArray(photos) ? photos : [];
-          if (arr.length === 0) return "";
-          const payMethods = (state.data.moneySettings &&
-            state.data.moneySettings.paymentMethods) || ["現金"];
-          const expCats = (state.data.moneySettings &&
-            state.data.moneySettings.expenseCategories) || ["食費"];
-          const incCats = (state.data.moneySettings &&
-            state.data.moneySettings.incomeCategories) || ["給与"];
-
-          return `
-                              <div class="mt-2 space-y-2" data-photo-meta-group="${esc(
-                                prefix
-                              )}">
-                                ${arr
-                                  .map((rawPh, idx) => {
-                                    const ph = normalizePhotoMetaItem(rawPh);
-                                    const m = ph.money;
-                                    const catList =
-                                      m.type === "income"
-                                        ? incCats
-                                        : expCats.includes(m.category) ||
-                                          !m.category
-                                        ? expCats
-                                        : [m.category, ...expCats];
-                                    return `
-                                      <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-2">
-                                        <div class="flex items-start gap-2">
-                                          <img src="${
-                                            ph.dataUrl
-                                          }" class="w-14 h-14 rounded-xl object-cover border border-cream-200 shrink-0" />
-                                          <div class="flex-1 min-w-0 space-y-1">
-                                            <input type="text" data-pmeta-prefix="${esc(
-                                              prefix
-                                            )}" data-pmeta-idx="${idx}" data-pmeta-field="location" value="${esc(
-                                      ph.location
-                                    )}" placeholder="写真の場所（任意）" class="w-full px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="moneyType" class="px-1.5 py-1 rounded-lg bg-cream-50 border border-cream-200 text-[10.5px] font-bold">
-                                                <option value="" ${
-                                                  !m.type ? "selected" : ""
-                                                }>お金なし</option>
-                                                <option value="expense" ${
-                                                  m.type === "expense"
-                                                    ? "selected"
-                                                    : ""
-                                                }>支出</option>
-                                                <option value="income" ${
-                                                  m.type === "income"
-                                                    ? "selected"
-                                                    : ""
-                                                }>収入</option>
-                                              </select>
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="paymentMethod" class="px-1.5 py-1 rounded-lg bg-cream-50 border border-cream-200 text-[10.5px] font-bold">
-                                                ${payMethods
-                                                  .map(
-                                                    (p) =>
-                                                      `<option value="${esc(
-                                                        p
-                                                      )}" ${
-                                                        (m.paymentMethod ||
-                                                          payMethods[0]) === p
-                                                          ? "selected"
-                                                          : ""
-                                                      }>💳 ${esc(p)}</option>`
-                                                  )
-                                                  .join("")}
-                                              </select>
-                                            </div>
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <input type="number" data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="amount" value="${esc(
-                                      m.amount
-                                    )}" placeholder="金額(円)" class="px-2 py-1 rounded-lg bg-cream-50 border border-cream-200 text-[10.5px] text-right font-bold" />
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="category" class="px-1.5 py-1 rounded-lg bg-cream-50 border border-cream-200 text-[10.5px] font-bold">
-                                                ${catList
-                                                  .map(
-                                                    (c) =>
-                                                      `<option value="${esc(
-                                                        c
-                                                      )}" ${
-                                                        m.category === c
-                                                          ? "selected"
-                                                          : ""
-                                                      }>${esc(c)}</option>`
-                                                  )
-                                                  .join("")}
-                                              </select>
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <textarea rows="2" data-pmeta-prefix="${esc(
-                                          prefix
-                                        )}" data-pmeta-idx="${idx}" data-pmeta-field="memo" placeholder="この写真のメモ..." class="w-full px-3 py-2 rounded-xl bg-cream-50/70 border border-cream-200 text-xs leading-snug resize-none cell-scroll focus:bg-white">${esc(
-                                      ph.memo
-                                    )}</textarea>
-                                      </div>
-                                    `;
-                                  })
-                                  .join("")}
-                              </div>
-                            `;
-        }
-
-        function syncAllPhotoMetaFromDom(rootEl, getTargetArrByPrefix) {
-          const buckets = new Map();
-          rootEl.querySelectorAll("[data-pmeta-prefix]").forEach((el) => {
-            const prefix = el.dataset.pmetaPrefix;
-            const idx = Number(el.dataset.pmetaIdx);
-            const field = el.dataset.pmetaField;
-            const arr = getTargetArrByPrefix(prefix);
-            if (!Array.isArray(arr)) return;
-            if (!buckets.has(prefix)) {
-              buckets.set(prefix, arr.map(normalizePhotoMetaItem));
-            }
-            const list = buckets.get(prefix);
-            if (!list[idx]) return;
-            if (field === "memo") list[idx].memo = el.value;
-            else if (field === "location") list[idx].location = el.value;
-            else if (field === "moneyType") list[idx].money.type = el.value;
-            else if (field === "paymentMethod")
-              list[idx].money.paymentMethod = el.value;
-            else if (field === "amount") list[idx].money.amount = el.value;
-            else if (field === "category") list[idx].money.category = el.value;
-          });
-          buckets.forEach((list, prefix) => {
-            const arr = getTargetArrByPrefix(prefix);
-            if (!Array.isArray(arr)) return;
-            arr.length = 0;
-            list.forEach((item) => arr.push(item));
-          });
-        }
-
         function collectPhotoMetaEntries(record, dateStr = "") {
           const out = [];
           const baseDate = dateStr || (record && record.date) || "";
@@ -30125,14 +30040,15 @@
             const paySel = rootEl.querySelector(
               `[data-pmeta-field="paymentMethod"][data-pmeta-idx="${idx}"]`
             );
+
             const nameInps = Array.from(
               rootEl.querySelectorAll(
-                `[data-pmeta-item-name][data-pmeta-idx="${idx}"]`
+                `[data-pmeta-item-field="name"][data-pmeta-idx="${idx}"], [data-pmeta-item-name][data-pmeta-idx="${idx}"]`
               )
             );
             const amtInps = Array.from(
               rootEl.querySelectorAll(
-                `[data-pmeta-item-amt][data-pmeta-idx="${idx}"]`
+                `[data-pmeta-item-field="amount"][data-pmeta-idx="${idx}"], [data-pmeta-item-amt][data-pmeta-idx="${idx}"]`
               )
             );
 
@@ -30142,24 +30058,28 @@
             const len = Math.max(nameInps.length, amtInps.length);
             for (let i = 0; i < len; i++) {
               const name = (nameInps[i]?.value || "").trim();
-              const amount = Number(amtInps[i]?.value) || 0;
-              if (name || amount > 0) items.push({ name, amount });
+              const rawAmt = amtInps[i]?.value;
+              const amount =
+                rawAmt === "" || rawAmt === undefined ? 0 : Number(rawAmt) || 0;
+              if (name || rawAmt !== "") {
+                items.push({ name, amount: rawAmt === "" ? "" : amount });
+              }
             }
-            const total = items.reduce((s, it) => s + it.amount, 0);
+            const total = items.reduce(
+              (s, it) => s + (Number(it.amount) || 0),
+              0
+            );
             const enabled = cb ? Boolean(cb.checked) : total > 0;
 
-            if (enabled || total > 0) {
-              ph.money = {
-                ...(ph.money || {}),
-                enabled,
-                type: typeSel?.value || ph.money?.type || "expense",
-                category: catSel?.value || ph.money?.category || "食費",
-                paymentMethod:
-                  paySel?.value || ph.money?.paymentMethod || "現金",
-                items,
-                total,
-              };
-            }
+            ph.money = {
+              ...(ph.money || {}),
+              enabled,
+              type: typeSel?.value || ph.money?.type || "expense",
+              category: catSel?.value || ph.money?.category || "食費",
+              paymentMethod: paySel?.value || ph.money?.paymentMethod || "現金",
+              items: items.length > 0 ? items : [{ name: "", amount: "" }],
+              total,
+            };
           });
           return photos;
         }
@@ -30372,20 +30292,26 @@
         }
 
         const normalizePhotoEntry = (ph) => {
+          if (typeof ensurePhotoMetaShape === "function") {
+            return ensurePhotoMetaShape(ph);
+          }
           if (typeof ph === "string") {
             return {
               id: uid(),
               dataUrl: ph,
               memo: "",
-              location: "",
+              locations: [""],
               money: null,
             };
           }
           return {
+            ...ph,
             id: ph?.id || uid(),
             dataUrl: ph?.dataUrl || ph?.src || ph?.url || ph?.image || "",
             memo: ph?.memo || "",
-            location: ph?.location || "",
+            locations: Array.isArray(ph?.locations)
+              ? ph.locations
+              : [ph?.location || ""],
             money: ph?.money || null,
           };
         };
@@ -31075,25 +31001,41 @@
                 paymentMethod: defaultPay,
                 category: defaultExpCat,
                 items: [{ name: "", amount: "" }],
+                total: 0,
               },
             };
           }
-          const m = (rawPh && rawPh.money) || {};
+
+          const m = (rawPh && (rawPh.money || rawPh.photoMoney)) || {};
           const rawLocs = Array.isArray(rawPh && rawPh.locations)
             ? rawPh.locations.map((x) => String(x || ""))
             : rawPh && rawPh.location
             ? [String(rawPh.location)]
             : [""];
+
           const rawItems =
             Array.isArray(m.items) && m.items.length > 0
               ? m.items.map((it) => ({
-                  name: it.name || "",
-                  amount: it.amount ?? "",
+                  name: String(it?.name ?? it?.label ?? ""),
+                  amount:
+                    it?.amount === "" || it?.amount === undefined
+                      ? ""
+                      : Number(it.amount) || 0,
                 }))
-              : m.amount
-              ? [{ name: "", amount: m.amount }]
+              : m.amount !== undefined && m.amount !== ""
+              ? [{ name: "", amount: Number(m.amount) || 0 }]
               : [{ name: "", amount: "" }];
+
+          const total = rawItems.reduce(
+            (s, it) => s + (Number(it.amount) || 0),
+            0
+          );
+          const enabled =
+            m.enabled === true ||
+            (m.enabled !== false && Boolean(m.type) && total > 0);
+
           return {
+            ...rawPh,
             id: (rawPh && rawPh.id) || uid(),
             dataUrl:
               (rawPh &&
@@ -31102,11 +31044,12 @@
             memo: (rawPh && rawPh.memo) || "",
             locations: rawLocs.length > 0 ? rawLocs : [""],
             money: {
-              enabled: Boolean(m.enabled || m.type),
+              enabled,
               type: m.type || "expense",
               paymentMethod: m.paymentMethod || defaultPay,
               category: m.category || defaultExpCat,
               items: rawItems,
+              total,
             },
           };
         }
@@ -31119,180 +31062,189 @@
           const expCats = ms.expenseCategories || ["食費"];
           const incCats = ms.incomeCategories || ["給与"];
 
+          const chunks = [];
+          for (let i = 0; i < arr.length; i += 3) {
+            chunks.push(
+              arr.slice(i, i + 3).map((ph, offset) => ({
+                ph,
+                idx: i + offset,
+              }))
+            );
+          }
+
           return `
-                              <div class="mt-2 space-y-2" data-photo-meta-group="${esc(
-                                prefix
-                              )}">
-                                ${arr
-                                  .map((rawPh, idx) => {
-                                    const ph = ensurePhotoMetaShape(rawPh);
-                                    const m = ph.money;
-                                    const catList =
-                                      m.type === "income" ? incCats : expCats;
-                                    const subTotal = (m.items || []).reduce(
-                                      (s, it) => s + (Number(it.amount) || 0),
-                                      0
-                                    );
-                                    return `
-                                      <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-2">
-                                        <div class="flex items-start gap-2">
-                                          <img src="${
-                                            ph.dataUrl
-                                          }" class="w-14 h-14 rounded-xl object-cover border border-cream-200 shrink-0" />
-                                          <div class="flex-1 min-w-0 space-y-1.5">
-                                            <div class="text-[10px] font-bold text-cream-600">📍 この写真の場所（複数追加可）</div>
-                                            ${ph.locations
-                                              .map(
-                                                (locVal, lIdx) => `
-                                              <div class="flex items-center gap-1">
-                                                <span class="text-[9.5px] font-bold text-cream-500 shrink-0">📍${
-                                                  lIdx + 1
-                                                }</span>
-                                                <input type="text" data-pmeta-prefix="${esc(
-                                                  prefix
-                                                )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" value="${esc(
-                                                  locVal
-                                                )}" placeholder="場所 ${
-                                                  lIdx + 1
-                                                }" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-cream-50 border border-cream-200 text-xs" />
-                                                <button type="button" data-pmeta-loc-clr="${esc(
-                                                  prefix
-                                                )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" class="px-1.5 py-0.5 rounded bg-cream-200/80 text-cream-700 text-[9.5px] font-bold shrink-0">クリア</button>
-                                                ${
-                                                  ph.locations.length > 1
-                                                    ? `<button type="button" data-pmeta-loc-del="${esc(
-                                                        prefix
-                                                      )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" class="px-1.5 py-0.5 rounded bg-pastel-rose text-pastel-roseText text-[9.5px] font-bold shrink-0">削除</button>`
-                                                    : ""
-                                                }
-                                              </div>
-                                            `
-                                              )
-                                              .join("")}
-                                            <button type="button" data-pmeta-loc-add="${esc(
-                                              prefix
-                                            )}" data-pmeta-idx="${idx}" class="w-full py-1 rounded-lg bg-cream-100 border border-dashed border-cream-300 text-cream-700 text-[10px] font-bold">＋ この写真に場所を追加</button>
-                                          </div>
-                                        </div>
-
-                                        <div class="p-2 rounded-xl bg-pastel-butter/60 border border-amber-200 space-y-1.5">
-                                          <label class="flex items-center justify-between gap-2 cursor-pointer">
-                                            <span class="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-pastel-butterText">
-                                              <input type="checkbox" data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="moneyEnabled" ${
-                                      m.enabled ? "checked" : ""
-                                    } class="w-3.5 h-3.5 accent-[#C99464]" />
-                                              <span>💰 お金を記録する</span>
-                                            </span>
-                                            ${
-                                              m.enabled
-                                                ? `<span class="text-[10.5px] font-bold text-cream-800">${formatYen(
-                                                    subTotal
-                                                  )}</span>`
-                                                : ""
-                                            }
-                                          </label>
-                                          ${
-                                            m.enabled
-                                              ? `
-                                            <div class="grid grid-cols-3 gap-1">
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="moneyType" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
-                                                <option value="expense" ${
-                                                  m.type === "expense"
-                                                    ? "selected"
-                                                    : ""
-                                                }>支出</option>
-                                                <option value="income" ${
-                                                  m.type === "income"
-                                                    ? "selected"
-                                                    : ""
-                                                }>収入</option>
-                                              </select>
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="category" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
-                                                ${catList
-                                                  .map(
-                                                    (c) =>
-                                                      `<option value="${esc(
-                                                        c
-                                                      )}" ${
-                                                        m.category === c
-                                                          ? "selected"
-                                                          : ""
-                                                      }>${esc(c)}</option>`
-                                                  )
-                                                  .join("")}
-                                              </select>
-                                              <select data-pmeta-prefix="${esc(
-                                                prefix
-                                              )}" data-pmeta-idx="${idx}" data-pmeta-field="paymentMethod" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
-                                                ${payMethods
-                                                  .map(
-                                                    (p) =>
-                                                      `<option value="${esc(
-                                                        p
-                                                      )}" ${
-                                                        m.paymentMethod === p
-                                                          ? "selected"
-                                                          : ""
-                                                      }>💳${esc(p)}</option>`
-                                                  )
-                                                  .join("")}
-                                              </select>
-                                            </div>
-                                            <div class="space-y-1">
-                                              ${(m.items || [])
-                                                .map(
-                                                  (it, iIdx) => `
-                                                <div class="flex items-center gap-1">
-                                                  <input type="text" data-pmeta-prefix="${esc(
-                                                    prefix
-                                                  )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" data-pmeta-item-field="name" value="${esc(
-                                                    it.name || ""
-                                                  )}" placeholder="内容（例：パン）" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[10.5px]" />
-                                                  <input type="number" data-pmeta-prefix="${esc(
-                                                    prefix
-                                                  )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" data-pmeta-item-field="amount" value="${esc(
-                                                    it.amount ?? ""
-                                                  )}" placeholder="金額" class="w-20 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[10.5px] text-right font-bold" />
-                                                  ${
-                                                    (m.items || []).length > 1
-                                                      ? `<button type="button" data-pmeta-item-del="${esc(
-                                                          prefix
-                                                        )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" class="px-1.5 py-0.5 rounded bg-pastel-rose text-pastel-roseText text-[9.5px] font-bold shrink-0">削除</button>`
-                                                      : ""
-                                                  }
-                                                </div>
-                                              `
-                                                )
-                                                .join("")}
-                                            </div>
-                                            <button type="button" data-pmeta-item-add="${esc(
-                                              prefix
-                                            )}" data-pmeta-idx="${idx}" class="w-full py-1 rounded-lg bg-white/85 border border-dashed border-amber-300 text-pastel-butterText text-[10px] font-bold">＋ 金額明細を追加</button>
-                                          `
-                                              : ""
-                                          }
-                                        </div>
-
-                                        <textarea rows="2" data-pmeta-prefix="${esc(
-                                          prefix
-                                        )}" data-pmeta-idx="${idx}" data-pmeta-field="memo" placeholder="この写真のメモ..." class="w-full px-3 py-2 rounded-xl bg-cream-50/70 border border-cream-200 text-xs leading-snug resize-none cell-scroll focus:bg-white">${esc(
-                                      ph.memo
-                                    )}</textarea>
-                                      </div>
-                                    `;
-                                  })
-                                  .join("")}
+            <div class="mt-2 space-y-2.5" data-photo-meta-group="${esc(
+              prefix
+            )}">
+              ${chunks
+                .map(
+                  (group, gIdx) => `
+                <div class="p-2.5 rounded-3xl bg-cream-100/90 border border-cream-300/80 space-y-2" data-photo-stack-group="${gIdx}">
+                  <div class="text-[10px] font-bold text-cream-600 px-0.5">📸 写真ブロック ${
+                    gIdx + 1
+                  }（${group.length}枚まとめ）</div>
+                  ${group
+                    .map(({ ph: rawPh, idx }) => {
+                      const ph = ensurePhotoMetaShape(rawPh);
+                      const m = ph.money;
+                      const catList = m.type === "income" ? incCats : expCats;
+                      const subTotal = (m.items || []).reduce(
+                        (s, it) => s + (Number(it.amount) || 0),
+                        0
+                      );
+                      return `
+                      <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-2">
+                        <div class="flex items-start gap-2">
+                          <img src="${
+                            ph.dataUrl
+                          }" decoding="async" class="w-14 h-14 rounded-xl object-cover border border-cream-200 shrink-0" />
+                          <div class="flex-1 min-w-0 space-y-1.5">
+                            <div class="text-[10px] font-bold text-cream-600">📍 この写真の場所（複数追加可）</div>
+                            ${ph.locations
+                              .map(
+                                (locVal, lIdx) => `
+                              <div class="flex items-center gap-1">
+                                <span class="text-[9.5px] font-bold text-cream-500 shrink-0">📍${
+                                  lIdx + 1
+                                }</span>
+                                <input type="text" data-pmeta-prefix="${esc(
+                                  prefix
+                                )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" value="${esc(
+                                  locVal
+                                )}" placeholder="場所 ${
+                                  lIdx + 1
+                                }" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-cream-50 border border-cream-200 text-xs" />
+                                <button type="button" data-pmeta-loc-clr="${esc(
+                                  prefix
+                                )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" class="px-1.5 py-0.5 rounded bg-cream-200/80 text-cream-700 text-[9.5px] font-bold shrink-0">クリア</button>
+                                ${
+                                  ph.locations.length > 1
+                                    ? `<button type="button" data-pmeta-loc-del="${esc(
+                                        prefix
+                                      )}" data-pmeta-idx="${idx}" data-pmeta-loc-idx="${lIdx}" class="px-1.5 py-0.5 rounded bg-pastel-rose text-pastel-roseText text-[9.5px] font-bold shrink-0">削除</button>`
+                                    : ""
+                                }
                               </div>
-                            `;
+                            `
+                              )
+                              .join("")}
+                            <button type="button" data-pmeta-loc-add="${esc(
+                              prefix
+                            )}" data-pmeta-idx="${idx}" class="w-full py-1 rounded-lg bg-cream-100 border border-dashed border-cream-300 text-cream-700 text-[10px] font-bold">＋ この写真に場所を追加</button>
+                          </div>
+                        </div>
+
+                        <div class="p-2 rounded-xl bg-pastel-butter/60 border border-amber-200 space-y-1.5">
+                          <label class="flex items-center justify-between gap-2 cursor-pointer">
+                            <span class="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-pastel-butterText">
+                              <input type="checkbox" data-pmeta-prefix="${esc(
+                                prefix
+                              )}" data-pmeta-idx="${idx}" data-pmeta-field="moneyEnabled" ${
+                        m.enabled ? "checked" : ""
+                      } class="w-3.5 h-3.5 accent-[#C99464]" />
+                              <span>💰 お金を記録する</span>
+                            </span>
+                            ${
+                              m.enabled
+                                ? `<span class="text-[10.5px] font-bold text-cream-800">${formatYen(
+                                    subTotal
+                                  )}</span>`
+                                : ""
+                            }
+                          </label>
+                          ${
+                            m.enabled
+                              ? `
+                            <div class="grid grid-cols-3 gap-1">
+                              <select data-pmeta-prefix="${esc(
+                                prefix
+                              )}" data-pmeta-idx="${idx}" data-pmeta-field="moneyType" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
+                                <option value="expense" ${
+                                  m.type === "expense" ? "selected" : ""
+                                }>支出</option>
+                                <option value="income" ${
+                                  m.type === "income" ? "selected" : ""
+                                }>収入</option>
+                              </select>
+                              <select data-pmeta-prefix="${esc(
+                                prefix
+                              )}" data-pmeta-idx="${idx}" data-pmeta-field="category" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
+                                ${catList
+                                  .map(
+                                    (c) =>
+                                      `<option value="${esc(c)}" ${
+                                        m.category === c ? "selected" : ""
+                                      }>${esc(c)}</option>`
+                                  )
+                                  .join("")}
+                              </select>
+                              <select data-pmeta-prefix="${esc(
+                                prefix
+                              )}" data-pmeta-idx="${idx}" data-pmeta-field="paymentMethod" class="px-1.5 py-1 rounded-lg bg-white border border-amber-200 text-[10px] font-bold">
+                                ${payMethods
+                                  .map(
+                                    (p) =>
+                                      `<option value="${esc(p)}" ${
+                                        m.paymentMethod === p ? "selected" : ""
+                                      }>💳${esc(p)}</option>`
+                                  )
+                                  .join("")}
+                              </select>
+                            </div>
+                            <div class="space-y-1">
+                              ${(m.items || [])
+                                .map(
+                                  (it, iIdx) => `
+                                <div class="flex items-center gap-1">
+                                  <input type="text" data-pmeta-prefix="${esc(
+                                    prefix
+                                  )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" data-pmeta-item-field="name" value="${esc(
+                                    it.name || ""
+                                  )}" placeholder="品目" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[10.5px]" />
+                                  <input type="number" data-pmeta-prefix="${esc(
+                                    prefix
+                                  )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" data-pmeta-item-field="amount" value="${esc(
+                                    it.amount ?? ""
+                                  )}" placeholder="金額" class="w-20 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[10.5px] text-right font-bold" />
+                                  ${
+                                    (m.items || []).length > 1
+                                      ? `<button type="button" data-pmeta-item-del="${esc(
+                                          prefix
+                                        )}" data-pmeta-idx="${idx}" data-pmeta-item-idx="${iIdx}" class="px-1.5 py-0.5 rounded bg-pastel-rose text-pastel-roseText text-[9.5px] font-bold shrink-0">削除</button>`
+                                      : ""
+                                  }
+                                </div>
+                              `
+                                )
+                                .join("")}
+                            </div>
+                            <button type="button" data-pmeta-item-add="${esc(
+                              prefix
+                            )}" data-pmeta-idx="${idx}" class="w-full py-1 rounded-lg bg-white/85 border border-dashed border-amber-300 text-pastel-butterText text-[10px] font-bold">＋ 明細を追加</button>
+                          `
+                              : ""
+                          }
+                        </div>
+
+                        <textarea rows="2" data-pmeta-prefix="${esc(
+                          prefix
+                        )}" data-pmeta-idx="${idx}" data-pmeta-field="memo" placeholder="この写真のメモ..." class="w-full px-3 py-2 rounded-xl bg-cream-50/70 border border-cream-200 text-xs leading-snug resize-none focus:bg-white">${esc(
+                        ph.memo
+                      )}</textarea>
+                      </div>
+                    `;
+                    })
+                    .join("")}
+                </div>
+              `
+                )
+                .join("")}
+            </div>
+          `;
         }
 
         function syncAllPhotoMetaFromDom(rootEl, getTargetArrByPrefix) {
+          if (!rootEl) return;
           const buckets = new Map();
           const ensureBucket = (prefix) => {
             const arr = getTargetArrByPrefix(prefix);
@@ -31311,20 +31263,27 @@
             const ph = list[idx];
 
             if (el.dataset.pmetaLocIdx !== undefined) {
-              ph.locations[Number(el.dataset.pmetaLocIdx)] = el.value;
+              const lIdx = Number(el.dataset.pmetaLocIdx);
+              ph.locations[lIdx] = el.value;
             } else if (el.dataset.pmetaItemIdx !== undefined) {
               const iIdx = Number(el.dataset.pmetaItemIdx);
-              if (ph.money.items[iIdx]) {
-                ph.money.items[iIdx][el.dataset.pmetaItemField] = el.value;
+              const field = el.dataset.pmetaItemField;
+              if (!Array.isArray(ph.money.items)) {
+                ph.money.items = [{ name: "", amount: "" }];
               }
+              if (!ph.money.items[iIdx]) {
+                ph.money.items[iIdx] = { name: "", amount: "" };
+              }
+              if (field === "name") ph.money.items[iIdx].name = el.value;
+              if (field === "amount") ph.money.items[iIdx].amount = el.value;
             } else if (el.dataset.pmetaField === "moneyEnabled") {
-              ph.money.enabled = el.checked;
+              ph.money.enabled = Boolean(el.checked);
             } else if (el.dataset.pmetaField === "moneyType") {
-              ph.money.type = el.value;
+              ph.money.type = el.value || "expense";
             } else if (el.dataset.pmetaField === "category") {
-              ph.money.category = el.value;
+              ph.money.category = el.value || "食費";
             } else if (el.dataset.pmetaField === "paymentMethod") {
-              ph.money.paymentMethod = el.value;
+              ph.money.paymentMethod = el.value || "現金";
             } else if (el.dataset.pmetaField === "memo") {
               ph.memo = el.value;
             }
@@ -31333,8 +31292,26 @@
           buckets.forEach((list, prefix) => {
             const arr = getTargetArrByPrefix(prefix);
             if (!Array.isArray(arr)) return;
+            const normalized = list.map((ph) => {
+              const items = Array.isArray(ph.money?.items)
+                ? ph.money.items
+                : [{ name: "", amount: "" }];
+              const total = items.reduce(
+                (s, it) => s + (Number(it?.amount) || 0),
+                0
+              );
+              return {
+                ...ph,
+                money: {
+                  ...ph.money,
+                  enabled: Boolean(ph.money?.enabled),
+                  items,
+                  total,
+                },
+              };
+            });
             arr.length = 0;
-            list.forEach((item) => arr.push(item));
+            normalized.forEach((item) => arr.push(item));
           });
         }
 
@@ -33366,10 +33343,6 @@
           const curScrollEl = document.getElementById("f-form-scroll");
           if (curScrollEl && prevScrollTop > 0) {
             curScrollEl.scrollTop = prevScrollTop;
-            requestAnimationFrame(() => {
-              const el = document.getElementById("f-form-scroll");
-              if (el) el.scrollTop = prevScrollTop;
-            });
           }
 
           function recalcAllWmTotal() {
