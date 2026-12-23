@@ -1877,6 +1877,27 @@
         top: var(--sh-sticky-total, 156px) !important;
         z-index: 20 !important;
       }
+
+      /* 1日タブ：写真カルーセルを横スクロール帯化（デザイン・メタ情報は維持） */
+      #main-content [data-edit-type] [data-sh-photo-carousel="1"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
+        gap: 8px !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        scroll-snap-type: none !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+      }
+
+      #main-content [data-edit-type] [data-sh-photo-carousel="1"] > div {
+        flex: 0 0 82% !important;
+        max-width: 82% !important;
+        scroll-snap-align: none !important;
+      }
     </style>
   </head>
   <body>
@@ -11269,6 +11290,50 @@
         attachCalendarCellListeners(container);
         attachDailyListeners(container);
         attachModalLocationAndEditGuards(container);
+
+        container
+          .querySelectorAll("[data-sh-photo-carousel='1']")
+          .forEach((rail) => {
+            let sx = 0,
+              sy = 0,
+              dragged = false;
+            rail.addEventListener(
+              "touchstart",
+              (e) => {
+                const t = e.touches && e.touches[0];
+                if (!t) return;
+                sx = t.clientX;
+                sy = t.clientY;
+                dragged = false;
+              },
+              { passive: true }
+            );
+            rail.addEventListener(
+              "touchmove",
+              (e) => {
+                const t = e.touches && e.touches[0];
+                if (!t) return;
+                if (
+                  Math.abs(t.clientX - sx) > 8 &&
+                  Math.abs(t.clientX - sx) > Math.abs(t.clientY - sy)
+                ) {
+                  dragged = true;
+                }
+              },
+              { passive: true }
+            );
+            rail.addEventListener(
+              "click",
+              (e) => {
+                if (dragged) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  dragged = false;
+                }
+              },
+              true
+            );
+          });
       }
 
       function render1MonthCalendar(container) {
