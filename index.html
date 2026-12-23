@@ -1665,7 +1665,7 @@
       #infinite-cal-wrap .cal-card-7lines {
         max-height: calc(1.35em * 7) !important;
       }
-      /* 3ヶ月・1ヶ月タブ：写真を縦3行（3列）まで＋あふれた分は横スクロール */
+      /* 3ヶ月・1ヶ月タブ：写真を縦3行まで＋あふれた分は横スクロール（縦スクロール反応範囲を拡大） */
       #infinite-cal-wrap [data-open-day] .cal-photo-list {
         display: grid !important;
         grid-template-rows: repeat(3, 40px) !important;
@@ -1673,18 +1673,66 @@
         grid-auto-columns: 40px !important;
         gap: 4px !important;
         margin-top: 4px !important;
-        max-height: calc(40px * 3 + 4px * 2) !important;
+        padding: 12px 6px !important;
+        max-height: calc(40px * 3 + 4px * 2 + 24px) !important;
         overflow-x: auto !important;
         overflow-y: hidden !important;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior-x: contain;
-        touch-action: pan-x;
+        touch-action: pan-x pan-y !important;
       }
 
       #infinite-cal-wrap [data-open-day] .cal-photo-list img {
         width: 40px !important;
         height: 40px !important;
         flex: 0 0 auto !important;
+        touch-action: pan-x pan-y !important;
+      }
+
+      /* 1ヶ月タブ（7列表示）だけ写真を少し小さく＆縦反応エリアを広く */
+      #infinite-cal-wrap
+        [data-cal-month-block]
+        .grid-cols-7
+        [data-open-day]
+        .cal-photo-list {
+        grid-template-rows: repeat(3, 32px) !important;
+        grid-auto-columns: 32px !important;
+        gap: 3px !important;
+        padding: 14px 4px !important;
+        max-height: calc(32px * 3 + 3px * 2 + 28px) !important;
+      }
+
+      #infinite-cal-wrap
+        [data-cal-month-block]
+        .grid-cols-7
+        [data-open-day]
+        .cal-photo-list
+        img {
+        width: 32px !important;
+        height: 32px !important;
+      }
+
+      /* 1ヶ月タブ（7列表示）だけ写真を少し小さく＆縦反応エリアを広く */
+      #infinite-cal-wrap
+        [data-cal-month-block]
+        .grid-cols-7
+        [data-open-day]
+        .cal-photo-list {
+        grid-template-rows: repeat(3, 32px) !important;
+        grid-auto-columns: 32px !important;
+        gap: 3px !important;
+        padding: 14px 4px !important;
+        max-height: calc(32px * 3 + 3px * 2 + 28px) !important;
+      }
+
+      #infinite-cal-wrap
+        [data-cal-month-block]
+        .grid-cols-7
+        [data-open-day]
+        .cal-photo-list
+        img {
+        width: 32px !important;
+        height: 32px !important;
       }
 
       /* 4日タブ：余白をほぼなくして縦の詰まりを解消 */
@@ -7622,20 +7670,20 @@
           const imgSize = compact ? "w-10 h-10" : "w-10 h-10";
           const photoHtml =
             validPhotos.length > 0
-              ? `<div class="cal-photo-list">${validPhotos
+              ? `<div class="cal-photo-list py-3 -mx-1 px-1.5" style="touch-action:pan-x pan-y;">${validPhotos
                   .map(
                     (src, idx) =>
                       `<img src="${esc(src)}" alt="${esc(
                         (sourceItem && sourceItem.title) || "写真"
                       )} ${
                         idx + 1
-                      }" class="${imgSize} rounded-lg object-cover border border-white/80 bg-white shrink-0" />`
+                      }" class="${imgSize} rounded-lg object-cover border border-white/80 bg-white shrink-0" style="touch-action:pan-x pan-y;" />`
                   )
                   .join("")}</div>`
               : "";
           const limitCls = compact ? "cal-card-7lines-sm" : "cal-card-7lines";
           blocks.push(`
-                              <div class="${padCls} mb-1 rounded-md border break-words whitespace-normal ${textCls} ${clsExtra}" style="${styleAttr}">
+                              <div class="${padCls} mb-1 rounded-md border break-words whitespace-normal ${textCls} ${clsExtra}" style="${styleAttr}; touch-action:pan-x pan-y;">
                                 <div class="${limitCls} overflow-hidden pr-0.5">
                                   ${htmlInner}
                                 </div>
