@@ -43501,6 +43501,147 @@
           }
         }
 
+        async function uploadSharedItemsPhotos(gid, items) {
+          const list = Array.isArray(items) ? items : [];
+          const next = [];
+          for (const it of list) {
+            if (!it || typeof it !== "object") {
+              next.push(it);
+              continue;
+            }
+            const rawPhotos = Array.isArray(it.photos) ? it.photos : [];
+            const uploaded = [];
+            for (const p of rawPhotos) {
+              if (typeof uploadPhotoEntryToCloudinaryIfNeeded === "function") {
+                uploaded.push(
+                  await uploadPhotoEntryToCloudinaryIfNeeded(gid, p)
+                );
+              } else {
+                uploaded.push(p);
+              }
+            }
+            next.push({ ...it, photos: uploaded });
+          }
+          return next;
+        }
+
+        async function pushGroupToFirestore(groupId) {
+          const gid = String(groupId || "").trim();
+          if (!gid) return false;
+          const gData = ensureGroupCache(gid);
+          gData.members = gData.members || {};
+          gData.members[sharedState.profile.memberId] = {
+            name: sharedState.profile.name || "メンバー",
+            avatarUrl: sharedState.profile.avatarUrl || "",
+            updatedAt: Date.now(),
+          };
+          gData.updatedAt = Date.now();
+          saveLocalSharedState();
+
+          if (!navigator.onLine) return false;
+          const db = await ensureFirestoreReady();
+          if (!db) return false;
+
+          try {
+            gData.items = await uploadSharedItemsPhotos(gid, gData.items);
+            saveLocalSharedState();
+
+            const sanitizeFirestoreValue = (val, depth = 0) => {
+              if (depth > 12) return null;
+              if (val === undefined || typeof val === "function") return null;
+              if (val === null) return null;
+              if (typeof val === "number") {
+                return Number.isFinite(val) ? val : 0;
+              }
+              if (typeof val === "string") {
+                return val.startsWith("data:") ? "" : val;
+              }
+              if (typeof val === "boolean") return val;
+              if (Array.isArray(val)) {
+                return val
+                  .map((v) => sanitizeFirestoreValue(v, depth + 1))
+                  .filter((v) => v !== null && v !== undefined);
+              }
+              if (typeof val === "object") {
+                const out = {};
+                Object.entries(val).forEach(([k, v]) => {
+                  if (!k || k.includes(".") || k.includes("/")) return;
+                  const sv = sanitizeFirestoreValue(v, depth + 1);
+                  if (sv !== undefined) out[k] = sv;
+                });
+                return out;
+              }
+              return String(val);
+            };
+
+            const normalizeSharedPhotos = (item) => {
+              const rawList = Array.isArray(item.photos) ? item.photos : [];
+              const normalized = rawList
+                .map((p) => {
+                  if (typeof p === "string") {
+                    return p.startsWith("data:") ? null : { url: p };
+                  }
+                  if (!p || typeof p !== "object") return null;
+                  const url =
+                    p.url ||
+                    p.secure_url ||
+                    p.cloudinaryUrl ||
+                    p.photoUrl ||
+                    p.dataUrl ||
+                    p.src ||
+                    "";
+                  if (!url || String(url).startsWith("data:")) return null;
+                  return { ...p, url, dataUrl: url, src: url };
+                })
+                .filter(Boolean);
+
+              const fallbackUrl = [item.photoUrl, item.imageUrl, item.url].find(
+                (u) => typeof u === "string" && u && !u.startsWith("data:")
+              );
+
+              if (!normalized.length && fallbackUrl) {
+                normalized.push({
+                  url: fallbackUrl,
+                  dataUrl: fallbackUrl,
+                  src: fallbackUrl,
+                });
+              }
+
+              return {
+                ...item,
+                photos: normalized,
+                photoUrl: normalized[0]?.url || "",
+              };
+            };
+
+            const preparedData = {
+              ...gData,
+              items: Array.isArray(gData.items)
+                ? gData.items.map(normalizeSharedPhotos)
+                : [],
+            };
+
+            const cleanPayload = sanitizeFirestoreValue(preparedData);
+            await db
+              .collection("sharedGroups")
+              .doc(gid)
+              .set(cleanPayload, { merge: true });
+
+            sharedState.lastError = "";
+            return true;
+          } catch (err) {
+            console.warn("Shared group push failed:", err);
+            const detail =
+              err && (err.code || err.message)
+                ? String(err.code || err.message).slice(0, 60)
+                : "unknown";
+            sharedState.lastError = `共有保存エラー: ${detail}`;
+            renderSharedAreaIfVisible();
+            toastFn(`共有データの保存に失敗しました（${detail}）`, "error");
+            return false;
+          }
+        }
+
         async function pushGroupToFirestore(groupId) {
           const gid = String(groupId || "").trim();
           if (!gid) return false;
