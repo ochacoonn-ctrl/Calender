@@ -5464,10 +5464,14 @@
       }
 
       function saveAppData(data) {
+        if (window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()) {
+          return;
+        }
         const prevData =
           typeof state !== "undefined" && state && state.data
             ? state.data
             : null;
+
         let normalizedNext =
           typeof normalizeLoadedData === "function"
             ? normalizeLoadedData(data)
@@ -32202,7 +32206,11 @@
       }
 
       function renderAnalyticsView(container) {
+        if (state.mainNav === "analytics") {
+          window.CreamLifeSharedSpace?.exitSharedSnapshotMode?.();
+        }
         const an = state.analytics || (state.analytics = {});
+
         if (!an.tab) {
           an.tab = "all";
         }
@@ -43120,12 +43128,19 @@
       });
 
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden" && isBootSyncDone) {
+        if (
+          document.visibilityState === "hidden" &&
+          isBootSyncDone &&
+          !window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+        ) {
           saveAppData(state.data);
         }
       });
       window.addEventListener("pagehide", () => {
-        if (isBootSyncDone) {
+        if (
+          isBootSyncDone &&
+          !window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+        ) {
           saveAppData(state.data);
         }
       });
@@ -44739,17 +44754,17 @@
         }
 
         // 2. renderApp / ナビ切替時に必ず解除（大元タブへ移った瞬間に戻す）
-        document.querySelectorAll("[data-main-nav]").forEach((btn) => {
-          btn.addEventListener(
-            "click",
-            () => {
-              if (btn.dataset.mainNav !== "search") {
-                window.CreamLifeSharedSpace?.exitSharedSnapshotMode?.();
-              }
-            },
-            true
-          );
-        });
+        const origRenderApp = window.renderApp;
+        if (typeof origRenderApp === "function" && !origRenderApp._shGuard) {
+          const guarded = function (...args) {
+            if (typeof state !== "undefined" && state.mainNav !== "search") {
+              window.CreamLifeSharedSpace?.exitSharedSnapshotMode?.();
+            }
+            return origRenderApp.apply(this, args);
+          };
+          guarded._shGuard = true;
+          window.renderApp = guarded;
+        }
 
         function jumpSharedCalendarToToday(hostEl) {
           const todayStr =
@@ -44976,6 +44991,9 @@
           state.focusDate = origFocus;
           state.calTab = origCalTab;
           state.mainNav = origMainNav;
+          if (state.mainNav !== "search") {
+            exitSharedSnapshotMode();
+          }
 
           // 共有専用：4タブ＆今日
           stage.querySelectorAll("[data-sh-caltab]").forEach((btn) => {
@@ -47972,6 +47990,7 @@
           renderSharedAreaIfVisible,
           mountShareToggleOnRecordButton,
           exitSharedSnapshotMode,
+          isSharedSnapshotActive: () => sharedSnapshotActive,
         };
 
         window.addEventListener("DOMContentLoaded", () => {
@@ -48003,8 +48022,12 @@
           }
 
           const syncSharedUi = () => {
+            const st = getAppState();
+            if (st && st.mainNav !== "search") {
+              exitSharedSnapshotMode();
+            }
             mountShareToggleOnRecordButton();
-            if (getAppState()?.mainNav === "search") {
+            if (st?.mainNav === "search") {
               renderSharedAreaIfVisible();
             }
           };
