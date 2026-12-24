@@ -43296,13 +43296,32 @@
           ) {
             return null;
           }
+          const loadScriptSafe = (src) =>
+            new Promise((resolve, reject) => {
+              if (typeof loadExternalScript === "function") {
+                return loadExternalScript(src).then(resolve).catch(reject);
+              }
+              const s = document.createElement("script");
+              s.src = src;
+              s.async = true;
+              s.onload = () => resolve();
+              s.onerror = () => reject(new Error("Script load failed: " + src));
+              document.head.appendChild(s);
+            });
           try {
+            if (
+              typeof initFirebaseBackground === "function" &&
+              !window.firebase?.apps?.length
+            ) {
+              await initFirebaseBackground();
+              if (window.fbState && window.fbState.db) return window.fbState.db;
+            }
             const base = "https://www.gstatic.com/firebasejs/10.14.1";
             if (typeof window.firebase === "undefined") {
-              await loadExternalScript(`${base}/firebase-app-compat.js`);
-              await loadExternalScript(`${base}/firebase-firestore-compat.js`);
+              await loadScriptSafe(`${base}/firebase-app-compat.js`);
+              await loadScriptSafe(`${base}/firebase-firestore-compat.js`);
             } else if (!window.firebase.firestore) {
-              await loadExternalScript(`${base}/firebase-firestore-compat.js`);
+              await loadScriptSafe(`${base}/firebase-firestore-compat.js`);
             }
             if (!window.firebase.apps.length) {
               window.firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -44801,8 +44820,14 @@
           };
 
           document.getElementById("se-del").onclick = async () => {
-            const removed = { ...it };
+            const removed = JSON.parse(JSON.stringify(it));
+            const linkedSourceId =
+              removed.sourceId ||
+              (String(itemId).startsWith("sh_") ? String(itemId).slice(3) : "");
             gData.items = (gData.items || []).filter((x) => x.id !== itemId);
+            if (sharedSnapshotActive && state?.data) {
+              state.data = buildSharedDataSnapshot(gData);
+            }
             pushNotice(
               gData,
               `${sharedState.profile.name}さんが「${
@@ -44814,14 +44839,18 @@
             window.closeModal?.();
             renderSharedAreaIfVisible();
 
-            if (removed.sourceId) {
+            if (linkedSourceId) {
               openMirrorConfirmModal({
                 title: "大元も削除しますか？",
                 message: `「${
                   removed.title || "記録"
                 }」は元の記録と紐づいています。\n大元側からも削除しますか？`,
                 onYes: () => {
-                  applySharedEditToMainData(removed, true);
+                  applySharedEditToMainData(
+                    { ...removed, sourceId: linkedSourceId },
+                    true
+                  );
+                  renderSharedAreaIfVisible();
                   toastFn("共有と大元の両方から削除しました🗑️");
                 },
                 onNo: () => toastFn("共有側からのみ削除しました"),
