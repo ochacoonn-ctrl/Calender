@@ -43528,6 +43528,7 @@
               if (typeof val === "string") {
                 return val.startsWith("data:") ? "" : val;
               }
+
               if (typeof val === "boolean") return val;
               if (Array.isArray(val)) {
                 return val
@@ -43546,11 +43547,56 @@
               return String(val);
             };
 
-            const cleanPayload = sanitizeFirestoreValue(gData);
+            function normalizeSharedPhotos(item) {
+              const rawList = Array.isArray(item.photos) ? item.photos : [];
+              const normalized = rawList
+                .map((p) => {
+                  if (typeof p === "string") {
+                    return p.startsWith("data:") ? null : { url: p };
+                  }
+                  if (!p || typeof p !== "object") return null;
+                  const url =
+                    p.url ||
+                    p.secure_url ||
+                    p.cloudinaryUrl ||
+                    p.photoUrl ||
+                    p.dataUrl ||
+                    p.src ||
+                    "";
+
+                  if (!url || String(url).startsWith("data:")) return null;
+                  return { ...p, url };
+                })
+                .filter(Boolean);
+
+              const fallbackUrl = [item.photoUrl, item.imageUrl, item.url].find(
+                (u) => typeof u === "string" && u && !u.startsWith("data:")
+              );
+
+              if (!normalized.length && fallbackUrl) {
+                normalized.push({ url: fallbackUrl });
+              }
+
+              return {
+                ...item,
+                photos: normalized,
+                photoUrl: normalized[0]?.url || "",
+              };
+            }
+
+            const preparedData = {
+              ...gData,
+              items: Array.isArray(gData.items)
+                ? gData.items.map(normalizeSharedPhotos)
+                : [],
+            };
+
+            const cleanPayload = sanitizeFirestoreValue(preparedData);
             await db
               .collection("sharedGroups")
               .doc(gid)
               .set(cleanPayload, { merge: true });
+
             sharedState.lastError = "";
             return true;
           } catch (err) {
@@ -44140,10 +44186,14 @@
                   title: e.item.title || e.item.category || "共有記録",
                   location: e.item.location || "",
                   memos,
+
                   photos: normalizeSharedPhotosKeepMeta(
-                    e.item.photos,
+                    typeof getCombinedPhotosForItem === "function"
+                      ? getCombinedPhotosForItem(e.item)
+                      : e.item.photos,
                     e.item.location || ""
                   ),
+
                   money: e.item.total
                     ? {
                         total: e.item.total,
