@@ -2196,6 +2196,7 @@
         appId: "1:1097331066152:web:c43c098f1d2e3c16e4bc1d",
         measurementId: "G-2K150K3Q1E",
       };
+      window.FIREBASE_CONFIG = FIREBASE_CONFIG;
 
       const CLOUDINARY_CONFIG = {
         cloudName: "k5mt36tk",
@@ -43290,12 +43291,19 @@
 
         async function ensureFirestoreReady() {
           if (window.fbState && window.fbState.db) return window.fbState.db;
-          if (
-            !navigator.onLine ||
-            typeof window.FIREBASE_CONFIG === "undefined"
-          ) {
+          const cfg =
+            typeof window.FIREBASE_CONFIG !== "undefined"
+              ? window.FIREBASE_CONFIG
+              : typeof FIREBASE_CONFIG !== "undefined"
+              ? FIREBASE_CONFIG
+              : null;
+          if (!navigator.onLine || !cfg) {
+            sharedState.lastError = !navigator.onLine
+              ? "オフライン状態です"
+              : "FIREBASE_CONFIG が見つかりません";
             return null;
           }
+
           const loadScriptSafe = (src) =>
             new Promise((resolve, reject) => {
               if (typeof loadExternalScript === "function") {
@@ -44824,10 +44832,8 @@
             const linkedSourceId =
               removed.sourceId ||
               (String(itemId).startsWith("sh_") ? String(itemId).slice(3) : "");
+
             gData.items = (gData.items || []).filter((x) => x.id !== itemId);
-            if (sharedSnapshotActive && state?.data) {
-              state.data = buildSharedDataSnapshot(gData);
-            }
             pushNotice(
               gData,
               `${sharedState.profile.name}さんが「${
@@ -44836,7 +44842,11 @@
             );
             saveLocalSharedState();
             await pushGroupToFirestore(gid);
+
             window.closeModal?.();
+            if (sharedSnapshotActive) {
+              enterSharedSnapshotMode(gData);
+            }
             renderSharedAreaIfVisible();
 
             if (linkedSourceId) {
@@ -44850,6 +44860,9 @@
                     { ...removed, sourceId: linkedSourceId },
                     true
                   );
+                  if (sharedSnapshotActive) {
+                    enterSharedSnapshotMode(gData);
+                  }
                   renderSharedAreaIfVisible();
                   toastFn("共有と大元の両方から削除しました🗑️");
                 },
