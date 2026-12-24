@@ -32500,7 +32500,7 @@
                                                                                     ${buildAnalyticsMonthCalendarHtml(
                                                                                       an.baseDate,
                                                                                       an.tab,
-                                                                                      state.focusDate
+                                                                                      activeCalSelectedDate
                                                                                     )}
                                                                                     <div id="an-results-area" class="space-y-3"></div>
 
@@ -40481,6 +40481,8 @@
                 () => {
                   const targetId = String(editId || "");
                   if (!targetId) return;
+                  const deletedTitle =
+                    existing?.title || existing?.category || "記録";
 
                   if (typeof markRecordAsDeleted === "function") {
                     markRecordAsDeleted(targetId);
@@ -40536,6 +40538,10 @@
                   closeModal();
                   renderApp();
                   showToast("削除しました");
+                  window.CreamLifeSharedSpace?.notifyMainDeleteToShared?.(
+                    targetId,
+                    deletedTitle
+                  );
                 }
               );
             };
@@ -40742,6 +40748,12 @@
                 const snapshotCopy = savedRecord
                   ? JSON.parse(JSON.stringify(savedRecord))
                   : null;
+                if (isEdit && snapshotCopy) {
+                  window.CreamLifeSharedSpace?.notifyMainSaveToShared?.(
+                    savedKind,
+                    snapshotCopy
+                  );
+                }
                 setTimeout(() => {
                   try {
                     const sharedApi = window.CreamLifeSharedSpace;
@@ -40758,6 +40770,7 @@
                     console.warn("share modal skipped:", err);
                   }
                 }, 50);
+
                 return false;
               };
 
@@ -43494,6 +43507,13 @@
             return true;
           } catch (err) {
             console.warn("Shared group push failed:", err);
+            const detail =
+              err && (err.code || err.message)
+                ? String(err.code || err.message).slice(0, 60)
+                : "unknown";
+            sharedState.lastError = `共有保存エラー: ${detail}`;
+            renderSharedAreaIfVisible();
+            toastFn(`共有データの保存に失敗しました（${detail}）`, "error");
             return false;
           }
         }
@@ -44377,6 +44397,515 @@
             return toastFn("共有する記録が見つかりませんでした", "error");
           openSharePayloadModal(kind === "timetable" ? "schedule" : kind, rec);
         }
+
+        window.shareExistingMainRecord = shareExistingMainRecord;
+
+        function findLinkedSharedRefs(sourceId) {
+          const sid = String(sourceId || "").trim();
+          if (!sid) return [];
+          const refs = [];
+          (sharedState.groups || []).forEach((g) => {
+            const gData = sharedState.cache?.[g.id];
+            if (!gData || !Array.isArray(gData.items)) return;
+            gData.items.forEach((it, idx) => {
+              if (
+                String(it?.sourceId || "") === sid ||
+                String(it?.id || "") === `sh_${sid}`
+              ) {
+                refs.push({
+                  groupId: g.id,
+                  groupLabel: g.label || g.id,
+                  item: it,
+                  index: idx,
+                });
+              }
+            });
+          });
+          return refs;
+        }
+
+        function openMirrorConfirmModal({ title, message, onYes, onNo }) {
+          const modalRoot = document.getElementById("modal-root");
+          if (!modalRoot) {
+            if (onNo) onNo();
+            return;
+          }
+          modalRoot.innerHTML = `
+            <div class="bg-cream-50 w-full max-w-[360px] rounded-3xl p-4 border-2 border-[#4F83A8] shadow-2xl space-y-3">
+              <div class="text-xs font-extrabold text-pastel-skyText">🔁 同期確認</div>
+              <h3 class="text-sm font-bold text-cream-800">${escFn(title)}</h3>
+              <p class="text-xs text-cream-600 leading-relaxed whitespace-pre-wrap">${escFn(
+                message
+              )}</p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button id="mc-no" type="button" class="py-2.5 rounded-2xl bg-cream-200 text-cream-800 text-xs font-bold">いいえ</button>
+                <button id="mc-yes" type="button" class="py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">はい</button>
+              </div>
+            </div>
+          `;
+          modalRoot.classList.remove("hidden");
+          modalRoot.classList.add("flex");
+          const finish = (cb) => {
+            window.closeModal?.();
+            if (cb) cb();
+          };
+          modalRoot.onclick = (e) => {
+            if (e.target === modalRoot) finish(onNo);
+          };
+          document.getElementById("mc-no").onclick = () => finish(onNo);
+          document.getElementById("mc-yes").onclick = () => finish(onYes);
+        }
+
+        function applySharedEditToMainData(sharedItem, isDelete = false) {
+          const sid = String(sharedItem?.sourceId || "").trim();
+          if (!sid) return false;
+          exitSharedSnapshotMode();
+          const d = getAppState()?.data;
+          if (!d) return false;
+
+          const lists = [
+            { key: "schedules", kind: "schedule" },
+            { key: "todos", kind: "todo" },
+            { key: "moneyLogs", kind: "money" },
+            { key: "activityLogs", kind: "activity" },
+            { key: "healthLogs", kind: "health" },
+          ];
+          let changed = false;
+
+          lists.forEach(({ key, kind }) => {
+            const arr = d[key];
+            if (!Array.isArray(arr)) return;
+            const idx = arr.findIndex((x) => x && String(x.id) === sid);
+            if (idx < 0) return;
+            if (isDelete) {
+              if (typeof markRecordAsDeleted === "function")
+                markRecordAsDeleted(sid);
+              arr.splice(idx, 1);
+              changed = true;
+            } else {
+              const cur = arr[idx];
+              const nextPhotos = Array.isArray(sharedItem.photos)
+                ? normalizeSharedPhotosKeepMeta(
+                    sharedItem.photos,
+                    sharedItem.location || ""
+                  )
+                : cur.photos;
+              const nextMoney =
+                sharedItem.money && Number(sharedItem.money.total) > 0
+                  ? sharedItem.money
+                  : null;
+
+              const updated = {
+                ...cur,
+                date: sharedItem.date || cur.date,
+                time: sharedItem.time ?? cur.time,
+                startTime: sharedItem.time ?? cur.startTime,
+                endTime: sharedItem.endTime ?? cur.endTime,
+                title: sharedItem.title ?? cur.title,
+                location: sharedItem.location ?? cur.location,
+                memos: Array.isArray(sharedItem.memos)
+                  ? [...sharedItem.memos]
+                  : cur.memos,
+                photos: nextPhotos,
+                updatedAt: Date.now(),
+              };
+
+              if (kind === "todo" && sharedItem.status !== undefined) {
+                updated.status = Number(sharedItem.status) || 0;
+              }
+              if (kind === "money" && nextMoney) {
+                updated.type = nextMoney.type || cur.type || "expense";
+                updated.category = nextMoney.category || cur.category || "食費";
+                updated.total = Number(nextMoney.total) || 0;
+              }
+              arr[idx] = updated;
+              changed = true;
+            }
+          });
+
+          // 時間割枠（daySlots）に紐づく場合の反映
+          if (d.timetable && d.timetable.daySlots) {
+            Object.keys(d.timetable.daySlots).forEach((dKey) => {
+              const slots = d.timetable.daySlots[dKey];
+              if (!Array.isArray(slots)) return;
+              const sIdx = slots.findIndex((sl) => sl && String(sl.id) === sid);
+              if (sIdx < 0) return;
+              if (isDelete) {
+                slots.splice(sIdx, 1);
+                changed = true;
+              } else {
+                const curSl = slots[sIdx];
+                slots[sIdx] = {
+                  ...curSl,
+                  startTime: sharedItem.time ?? curSl.startTime,
+                  endTime: sharedItem.endTime ?? curSl.endTime,
+                  title: sharedItem.title ?? curSl.title,
+                  memo: Array.isArray(sharedItem.memos)
+                    ? sharedItem.memos.join(" / ")
+                    : curSl.memo,
+                  photos: Array.isArray(sharedItem.photos)
+                    ? normalizeSharedPhotosKeepMeta(
+                        sharedItem.photos,
+                        sharedItem.location || ""
+                      )
+                    : curSl.photos,
+                };
+                changed = true;
+              }
+            });
+          }
+
+          if (changed && typeof saveAppData === "function") {
+            saveAppData(d);
+          }
+          if (sharedState.activeGroupId) {
+            enterSharedSnapshotMode(
+              ensureGroupCache(sharedState.activeGroupId)
+            );
+          }
+          return changed;
+        }
+
+        function openSharedItemEditModal(groupId, itemId) {
+          const gid = groupId || sharedState.activeGroupId;
+          const gData = gid ? ensureGroupCache(gid) : null;
+          const it = gData?.items?.find((x) => x.id === itemId);
+          const modalRoot = document.getElementById("modal-root");
+          if (!it || !modalRoot) return;
+
+          modalRoot.innerHTML = `
+            <div class="bg-cream-50 w-full max-w-[400px] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl space-y-2.5">
+              <div class="flex items-center justify-between border-b border-cream-200 pb-2">
+                <h3 class="text-sm font-bold text-cream-800">✏️ 共有記録の編集・削除</h3>
+                <button id="se-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold">✕</button>
+              </div>
+              <input id="se-title" type="text" value="${escFn(
+                it.title || ""
+              )}" placeholder="タイトル" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
+              <div class="grid grid-cols-2 gap-1.5">
+                <input id="se-date" type="date" value="${escFn(
+                  it.date || ""
+                )}" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                <input id="se-time" type="time" value="${escFn(
+                  it.time || ""
+                )}" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              </div>
+              <input id="se-loc" type="text" value="${escFn(
+                it.location || ""
+              )}" placeholder="場所" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              <textarea id="se-memo" rows="3" placeholder="メモ（1行1件）" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs resize-none">${escFn(
+                (it.memos || []).join("\n")
+              )}</textarea>
+              <div class="grid grid-cols-2 gap-1.5 ${
+                it.kind === "todo" ? "" : "hidden"
+              }">
+                <select id="se-tstatus" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs font-bold">
+                  <option value="0" ${
+                    Number(it.status) === 0 ? "selected" : ""
+                  }>⬜ 未着手</option>
+                  <option value="1" ${
+                    Number(it.status) === 1 ? "selected" : ""
+                  }>⏳ 進行中</option>
+                  <option value="2" ${
+                    Number(it.status) === 2 ? "selected" : ""
+                  }>✅ 完了</option>
+                </select>
+                <input id="se-endtime" type="time" value="${escFn(
+                  it.endTime || ""
+                )}" placeholder="終了時刻" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+              </div>
+              <div class="p-2.5 rounded-2xl bg-pastel-butter/70 border border-amber-200 space-y-1.5">
+                <label class="flex items-center gap-2 text-xs font-bold text-pastel-butterText">
+                  <input id="se-money-on" type="checkbox" ${
+                    it.money && Number(it.money.total) > 0 ? "checked" : ""
+                  } class="accent-[#C99464]" />
+                  <span>💰 お金情報</span>
+                </label>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <select id="se-mtype" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold">
+                    <option value="expense" ${
+                      (it.money?.type || "expense") === "expense"
+                        ? "selected"
+                        : ""
+                    }>支出</option>
+                    <option value="income" ${
+                      it.money?.type === "income" ? "selected" : ""
+                    }>収入</option>
+                  </select>
+                  <input id="se-mamt" type="number" value="${escFn(
+                    it.money?.total ?? ""
+                  )}" placeholder="金額" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold" />
+                  <input id="se-mcat" type="text" value="${escFn(
+                    it.money?.category || "食費"
+                  )}" placeholder="費目" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px]" />
+                </div>
+              </div>
+              <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span id="se-ph-count" class="text-[11px] font-bold text-cream-700">📸 写真（${
+                    (it.photos || []).length
+                  }枚）</span>
+                  <button id="se-ph-pick" type="button" class="px-2.5 py-1 rounded-xl bg-[#C99464] text-white text-[10.5px] font-bold">＋ 写真追加</button>
+                  <input id="se-ph-input" type="file" accept="image/*" multiple class="hidden" />
+                </div>
+                <div id="se-ph-list" class="space-y-1.5"></div>
+              </div>
+              <div class="flex gap-2 pt-1">
+                <button id="se-del" type="button" class="px-4 py-2.5 rounded-2xl bg-pastel-rose text-pastel-roseText text-xs font-bold">削除</button>
+                <button id="se-save" type="button" class="flex-1 py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">保存する</button>
+              </div>
+              </div>
+          `;
+          modalRoot.classList.remove("hidden");
+          modalRoot.classList.add("flex");
+          modalRoot.onclick = (e) => {
+            if (e.target === modalRoot) window.closeModal?.();
+          };
+          document.getElementById("se-close").onclick = () =>
+            window.closeModal?.();
+
+          it.photos = Array.isArray(it.photos) ? [...it.photos] : [];
+          const renderSePhotos = () => {
+            const cntEl = document.getElementById("se-ph-count");
+            if (cntEl) cntEl.textContent = `📸 写真（${it.photos.length}枚）`;
+            const listEl = document.getElementById("se-ph-list");
+            if (!listEl) return;
+            listEl.innerHTML = it.photos
+              .map((ph, idx) => {
+                const src =
+                  typeof ph === "string"
+                    ? ph
+                    : (ph && (ph.url || ph.dataUrl || ph.src || "")) || "";
+                const memo = typeof ph === "object" && ph ? ph.memo || "" : "";
+                return `
+                  <div class="flex items-center gap-2 p-1.5 rounded-xl bg-cream-50 border border-cream-200">
+                    ${
+                      src
+                        ? `<img src="${escFn(
+                            src
+                          )}" class="w-12 h-12 rounded-lg object-cover shrink-0" />`
+                        : ""
+                    }
+                    <input type="text" data-se-pmemo="${idx}" value="${escFn(
+                  memo
+                )}" placeholder="写真${
+                  idx + 1
+                }のメモ" class="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-cream-200 text-[11px]" />
+                    <button type="button" data-se-pdel="${idx}" class="px-2 py-1 rounded bg-pastel-rose text-pastel-roseText text-[10px] font-bold shrink-0">✕</button>
+                  </div>`;
+              })
+              .join("");
+            listEl.querySelectorAll("[data-se-pmemo]").forEach((inp) => {
+              inp.oninput = () => {
+                const i = Number(inp.dataset.sePmemo);
+                if (typeof it.photos[i] === "string") {
+                  it.photos[i] = {
+                    id: "ph_" + Date.now() + "_" + i,
+                    url: it.photos[i],
+                    dataUrl: it.photos[i],
+                    memo: inp.value,
+                  };
+                } else if (it.photos[i]) {
+                  it.photos[i].memo = inp.value;
+                }
+              };
+            });
+            listEl.querySelectorAll("[data-se-pdel]").forEach((btn) => {
+              btn.onclick = () => {
+                it.photos.splice(Number(btn.dataset.sePdel), 1);
+                renderSePhotos();
+              };
+            });
+          };
+          renderSePhotos();
+
+          const sePickBtn = document.getElementById("se-ph-pick");
+          const seFileInp = document.getElementById("se-ph-input");
+          if (sePickBtn && seFileInp) {
+            sePickBtn.onclick = () => {
+              seFileInp.value = "";
+              seFileInp.click();
+            };
+            seFileInp.onchange = async (e) => {
+              if (typeof window.appendPhotosFromFiles === "function") {
+                await window.appendPhotosFromFiles(e.target.files, it.photos);
+              }
+              renderSePhotos();
+            };
+          }
+
+          document.getElementById("se-save").onclick = async () => {
+            it.title =
+              (document.getElementById("se-title")?.value || "").trim() ||
+              "共有記録";
+            it.date = document.getElementById("se-date")?.value || "";
+            it.time = document.getElementById("se-time")?.value || "";
+            it.endTime =
+              document.getElementById("se-endtime")?.value || it.endTime || "";
+            it.location = (
+              document.getElementById("se-loc")?.value || ""
+            ).trim();
+            it.memos = (document.getElementById("se-memo")?.value || "")
+              .split(/\r?\n/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+
+            const tStatusEl = document.getElementById("se-tstatus");
+            if (tStatusEl && it.kind === "todo") {
+              it.status = Number(tStatusEl.value) || 0;
+            }
+
+            const moneyOn = Boolean(
+              document.getElementById("se-money-on")?.checked
+            );
+            const mAmt = Number(document.getElementById("se-mamt")?.value) || 0;
+            if (moneyOn && mAmt > 0) {
+              it.money = {
+                type: document.getElementById("se-mtype")?.value || "expense",
+                total: mAmt,
+                category:
+                  (document.getElementById("se-mcat")?.value || "").trim() ||
+                  "食費",
+              };
+            } else if (!moneyOn) {
+              it.money = null;
+            }
+
+            it.updatedAt = Date.now();
+            pushNotice(
+              gData,
+              `${sharedState.profile.name}さんが「${it.title}」を編集しました`,
+              {
+                targetItemId: it.id,
+                targetDate: it.date,
+              }
+            );
+            saveLocalSharedState();
+            await pushGroupToFirestore(gid);
+            window.closeModal?.();
+            renderSharedAreaIfVisible();
+
+            if (it.sourceId) {
+              openMirrorConfirmModal({
+                title: "大元も編集しますか？",
+                message: `「${it.title}」は元の記録と紐づいています。\n大元カレンダー／記録側も同じ内容に更新しますか？`,
+                onYes: () => {
+                  applySharedEditToMainData(it, false);
+                  toastFn("共有と大元の両方を更新しました🔁");
+                },
+                onNo: () => toastFn("共有側のみ更新しました"),
+              });
+            } else {
+              toastFn("共有側を更新しました");
+            }
+          };
+
+          document.getElementById("se-del").onclick = async () => {
+            const removed = { ...it };
+            gData.items = (gData.items || []).filter((x) => x.id !== itemId);
+            pushNotice(
+              gData,
+              `${sharedState.profile.name}さんが「${
+                removed.title || "記録"
+              }」を削除しました`
+            );
+            saveLocalSharedState();
+            await pushGroupToFirestore(gid);
+            window.closeModal?.();
+            renderSharedAreaIfVisible();
+
+            if (removed.sourceId) {
+              openMirrorConfirmModal({
+                title: "大元も削除しますか？",
+                message: `「${
+                  removed.title || "記録"
+                }」は元の記録と紐づいています。\n大元側からも削除しますか？`,
+                onYes: () => {
+                  applySharedEditToMainData(removed, true);
+                  toastFn("共有と大元の両方から削除しました🗑️");
+                },
+                onNo: () => toastFn("共有側からのみ削除しました"),
+              });
+            } else {
+              toastFn("共有側から削除しました");
+            }
+          };
+        }
+
+        function notifyMainSaveToShared(kind, record) {
+          if (!record || !record.id) return;
+          const refs = findLinkedSharedRefs(record.id);
+          if (refs.length === 0) return;
+          const title = record.title || record.category || "記録";
+          openMirrorConfirmModal({
+            title: "共有側も編集しますか？",
+            message: `「${title}」は共有グループ（${refs
+              .map((r) => r.groupLabel)
+              .join(
+                "、"
+              )}）と紐づいています。\n共有側も同じ内容に更新しますか？`,
+            onYes: async () => {
+              for (const ref of refs) {
+                const gData = ensureGroupCache(ref.groupId);
+                const target = gData.items?.[ref.index];
+                if (!target) continue;
+                target.date = record.date || target.date;
+                target.time = record.time ?? record.startTime ?? target.time;
+                target.title = record.title ?? record.category ?? target.title;
+                target.location = record.location ?? target.location;
+                target.memos = Array.isArray(record.memos)
+                  ? [...record.memos]
+                  : target.memos;
+                target.photos = Array.isArray(record.photos)
+                  ? [...record.photos]
+                  : target.photos;
+                target.updatedAt = Date.now();
+                pushNotice(
+                  gData,
+                  `${sharedState.profile.name}さんが大元の更新を共有へ反映しました`,
+                  {
+                    targetItemId: target.id,
+                    targetDate: target.date,
+                  }
+                );
+                saveLocalSharedState();
+                await pushGroupToFirestore(ref.groupId);
+              }
+              renderSharedAreaIfVisible();
+              toastFn("共有側にも反映しました🔁");
+            },
+          });
+        }
+
+        function notifyMainDeleteToShared(deletedId, titleHint = "記録") {
+          const refs = findLinkedSharedRefs(deletedId);
+          if (refs.length === 0) return;
+          openMirrorConfirmModal({
+            title: "共有側も削除しますか？",
+            message: `「${titleHint}」は共有グループ（${refs
+              .map((r) => r.groupLabel)
+              .join("、")}）と紐づいています。\n共有側からも削除しますか？`,
+            onYes: async () => {
+              for (const ref of refs) {
+                const gData = ensureGroupCache(ref.groupId);
+                gData.items = (gData.items || []).filter(
+                  (x) =>
+                    String(x?.sourceId || "") !== String(deletedId) &&
+                    String(x?.id || "") !== `sh_${deletedId}`
+                );
+                pushNotice(
+                  gData,
+                  `${sharedState.profile.name}さんが「${titleHint}」を削除しました`
+                );
+                saveLocalSharedState();
+                await pushGroupToFirestore(ref.groupId);
+              }
+              renderSharedAreaIfVisible();
+              toastFn("共有側からも削除しました🗑️");
+            },
+          });
+        }
+
         window.shareExistingMainRecord = shareExistingMainRecord;
 
         function renderAvatarHtml(name, avatarUrl, sizePx = 28) {
@@ -44856,14 +45385,64 @@
           state.calTab = sharedState.calTab || "month3";
           state.mainNav = "calendar";
 
-          const calTodayBtn = stage.querySelector("#sh-cal-today");
-          if (calTodayBtn) {
-            calTodayBtn.onclick = (e) => {
-              e.preventDefault();
+          stage.querySelectorAll("[data-open-day]").forEach((el) => {
+            const dStr = el.dataset.openDay;
+            if (sharedState.multiImportMode && dStr) {
+              sharedState.multiImportDates = Array.isArray(
+                sharedState.multiImportDates
+              )
+                ? sharedState.multiImportDates
+                : [];
+              const checked = sharedState.multiImportDates.includes(dStr);
+              if (!el.querySelector("[data-sh-imp-check]")) {
+                const badge = document.createElement("span");
+                badge.setAttribute("data-sh-imp-check", "1");
+                badge.className = `inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ml-1 ${
+                  checked
+                    ? "bg-[#4F83A8] text-white"
+                    : "bg-white/90 text-cream-700 border border-cream-300"
+                }`;
+                badge.textContent = checked ? "✓選択中" : "☐";
+                el.prepend(badge);
+              }
+              el.onclick = (e) => {
+                e.stopPropagation();
+                const set = new Set(sharedState.multiImportDates);
+                if (set.has(dStr)) set.delete(dStr);
+                else set.add(dStr);
+                sharedState.multiImportDates = Array.from(set).sort();
+                renderSharedAreaIfVisible();
+              };
+              return;
+            }
+            el.onclick = (e) => {
               e.stopPropagation();
-              jumpSharedCalendarToToday(hostEl);
+              enterSharedSnapshotMode(gData);
+              if (typeof openDaySheetModal === "function") {
+                openDaySheetModal(dStr);
+                const modalRoot = document.getElementById("modal-root");
+                if (modalRoot) {
+                  modalRoot
+                    .querySelectorAll("[data-sheet-edit]")
+                    .forEach((card) => {
+                      const it = (gData.items || []).find(
+                        (x) => x.id === card.dataset.sheetId
+                      );
+                      if (it && !card.querySelector("[data-sh-author-tag]")) {
+                        const tag = document.createElement("div");
+                        tag.setAttribute("data-sh-author-tag", "1");
+                        tag.className =
+                          "text-[10.5px] font-extrabold mt-1 opacity-95";
+                        tag.textContent = `👤 共有者：${
+                          it.authorName || "メンバー"
+                        }`;
+                        card.appendChild(tag);
+                      }
+                    });
+                }
+              }
             };
-          }
+          });
 
           const focusLabel =
             typeof formatDisplayDate === "function"
@@ -45151,75 +45730,304 @@
             const members = Object.entries(gData.members || {});
             const myId = sharedState.profile.memberId;
 
-            modalRoot.innerHTML = `
-                              <div class="bg-cream-50 w-full max-w-[390px] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl space-y-2.5">
-                                <div class="flex items-center justify-between border-b border-cream-200 pb-2">
-                                  <h3 class="text-sm font-bold text-cream-800">🌐 共有タブに記録を追加</h3>
-                                  <button id="sqa-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold">✕</button>
-                                </div>
-                                <input id="sqa-title" type="text" placeholder="タイトル（予定・ToDo・記録）" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
-                                <div class="grid grid-cols-2 gap-1.5">
-                                  <input id="sqa-date" type="date" value="${escFn(
-                                    dateStr ||
-                                      (typeof getTodayStr === "function"
-                                        ? getTodayStr()
-                                        : "")
-                                  )}" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
-                                  <input id="sqa-time" type="time" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
-                                </div>
-                                <input id="sqa-loc" type="text" placeholder="場所（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
-                                <textarea id="sqa-memo" rows="2" placeholder="メモ（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs resize-none"></textarea>
-                                <div class="space-y-1">
-                                  <div class="text-[10.5px] font-bold text-cream-700">🤝 共同記録にするメンバー（2人以上で共同）</div>
-                                  <div class="flex flex-wrap gap-1.5">
-                                    ${members
-                                      .map(
-                                        ([mid, m]) => `
-                                      <label class="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-cream-200 text-[10.5px] font-bold">
-                                        <input type="checkbox" data-sqa-co="${escFn(
-                                          mid
-                                        )}" ${
-                                          mid === myId ? "checked" : ""
-                                        } class="accent-[#C99464]" />
-                                        <span>${escFn(m.name || mid)}</span>
-                                      </label>`
-                                      )
-                                      .join("")}
-                                  </div>
-                                </div>
-                                <button id="sqa-save" type="button" class="w-full py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">共有グループに保存</button>
-                              </div>
-                            `;
+            const draft = {
+              kind: kind || "schedule",
+              title: "",
+              date:
+                dateStr ||
+                (typeof getTodayStr === "function" ? getTodayStr() : ""),
+              time: "",
+              endTime: "",
+              location: "",
+              memo: "",
+              todoStatus: 0,
+              todoContentsText: "",
+              moneyEnabled: false,
+              moneyType: "expense",
+              moneyAmount: "",
+              moneyCategory: "食費",
+              photos: [],
+              coAuthors: [myId],
+            };
+
+            const drawQuickAdd = () => {
+              const isTodo = draft.kind === "todo";
+              const isTimetable = draft.kind === "timetable";
+              const photoPickerHtml =
+                typeof window.renderPhotoPickerSectionHtml === "function"
+                  ? window.renderPhotoPickerSectionHtml("sqa", draft.photos)
+                  : "";
+              const photoCardsHtml = draft.photos
+                .map(
+                  (p, i) => `
+                  <div class="p-2 rounded-xl bg-cream-50 border border-cream-200 space-y-1">
+                    <div class="flex items-center gap-2">
+                      <img src="${escFn(
+                        p.dataUrl || p.url || ""
+                      )}" class="w-12 h-12 rounded-lg object-cover shrink-0" />
+                      <input type="text" data-sqa-pmemo="${i}" value="${escFn(
+                    p.memo || ""
+                  )}" placeholder="写真${
+                    i + 1
+                  }のメモ" class="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-cream-200 text-[11px]" />
+                      <button type="button" data-sqa-pdel="${i}" class="px-2 py-1 rounded bg-pastel-rose text-pastel-roseText text-[10px] font-bold">✕</button>
+                    </div>
+                  </div>`
+                )
+                .join("");
+
+              modalRoot.innerHTML = `
+                <div class="bg-cream-50 w-full max-w-[410px] max-h-[90dvh] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl flex flex-col gap-2.5 overflow-y-auto cell-scroll">
+                  <div class="flex items-center justify-between border-b border-cream-200 pb-2">
+                    <h3 class="text-sm font-bold text-cream-800">🌐 共有タブに記録を追加</h3>
+                    <button id="sqa-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold">✕</button>
+                  </div>
+                  <div class="grid grid-cols-4 gap-1 bg-cream-200/70 p-1 rounded-2xl text-[10.5px] font-bold">
+                    ${[
+                      ["schedule", "📌予定"],
+                      ["todo", "☑️ToDo"],
+                      ["timetable", "⏰時間割"],
+                      ["activity", "🌿記録"],
+                    ]
+                      .map(
+                        ([k, lb]) =>
+                          `<button type="button" data-sqa-kind="${k}" class="py-1.5 rounded-xl ${
+                            draft.kind === k
+                              ? "bg-white text-cream-800 shadow-xs"
+                              : "text-cream-600"
+                          }">${lb}</button>`
+                      )
+                      .join("")}
+                  </div>
+                  <input id="sqa-title" type="text" value="${escFn(
+                    draft.title
+                  )}" placeholder="タイトル" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <input id="sqa-date" type="date" value="${escFn(
+                      draft.date
+                    )}" class="px-2 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                    <input id="sqa-time" type="time" value="${escFn(
+                      draft.time
+                    )}" class="px-2 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                    <input id="sqa-endtime" type="time" value="${escFn(
+                      draft.endTime
+                    )}" placeholder="終了" class="px-2 py-1.5 rounded-xl bg-white border border-cream-200 text-xs ${
+                isTimetable ? "" : "hidden"
+              }" />
+                  </div>
+                  ${
+                    isTodo
+                      ? `
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <select id="sqa-tstatus" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs font-bold">
+                        <option value="0" ${
+                          draft.todoStatus === 0 ? "selected" : ""
+                        }>⬜ 未着手</option>
+                        <option value="1" ${
+                          draft.todoStatus === 1 ? "selected" : ""
+                        }>⏳ 進行中</option>
+                        <option value="2" ${
+                          draft.todoStatus === 2 ? "selected" : ""
+                        }>✅ 完了</option>
+                      </select>
+                      <input id="sqa-tcontents" type="text" value="${escFn(
+                        draft.todoContentsText
+                      )}" placeholder="やる内容（／区切り）" class="px-2.5 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                    </div>`
+                      : ""
+                  }
+                  <input id="sqa-loc" type="text" value="${escFn(
+                    draft.location
+                  )}" placeholder="場所（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs" />
+                  <textarea id="sqa-memo" rows="2" placeholder="メモ（任意）" class="w-full px-3 py-1.5 rounded-xl bg-white border border-cream-200 text-xs resize-none">${escFn(
+                    draft.memo
+                  )}</textarea>
+
+                  <div class="p-2.5 rounded-2xl bg-pastel-butter/70 border border-amber-200 space-y-1.5">
+                    <label class="flex items-center gap-2 text-xs font-bold text-pastel-butterText">
+                      <input id="sqa-money-on" type="checkbox" ${
+                        draft.moneyEnabled ? "checked" : ""
+                      } class="accent-[#C99464]" />
+                      <span>💰 お金も一緒に共有する</span>
+                    </label>
+                    ${
+                      draft.moneyEnabled
+                        ? `
+                      <div class="grid grid-cols-3 gap-1.5">
+                        <select id="sqa-mtype" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold">
+                          <option value="expense" ${
+                            draft.moneyType === "expense" ? "selected" : ""
+                          }>支出</option>
+                          <option value="income" ${
+                            draft.moneyType === "income" ? "selected" : ""
+                          }>収入</option>
+                        </select>
+                        <input id="sqa-mamt" type="number" value="${escFn(
+                          draft.moneyAmount
+                        )}" placeholder="金額" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold" />
+                        <input id="sqa-mcat" type="text" value="${escFn(
+                          draft.moneyCategory
+                        )}" placeholder="費目" class="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px]" />
+                      </div>`
+                        : ""
+                    }
+                  </div>
+
+                  ${photoPickerHtml}
+                  ${
+                    photoCardsHtml
+                      ? `<div class="space-y-1.5">${photoCardsHtml}</div>`
+                      : ""
+                  }
+
+                  <div class="space-y-1">
+                    <div class="text-[10.5px] font-bold text-cream-700">🤝 共同記録にするメンバー（2人以上で共同）</div>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${members
+                        .map(
+                          ([mid, m]) => `
+                        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-cream-200 text-[10.5px] font-bold">
+                          <input type="checkbox" data-sqa-co="${escFn(mid)}" ${
+                            draft.coAuthors.includes(mid) ? "checked" : ""
+                          } class="accent-[#C99464]" />
+                          <span>${escFn(m.name || mid)}</span>
+                        </label>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <button id="sqa-save" type="button" class="w-full py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">共有グループに保存</button>
+                </div>`;
+
+              const syncDraft = () => {
+                draft.title =
+                  modalRoot.querySelector("#sqa-title")?.value || "";
+                draft.date = modalRoot.querySelector("#sqa-date")?.value || "";
+                draft.time = modalRoot.querySelector("#sqa-time")?.value || "";
+                draft.endTime =
+                  modalRoot.querySelector("#sqa-endtime")?.value || "";
+                draft.location =
+                  modalRoot.querySelector("#sqa-loc")?.value || "";
+                draft.memo = modalRoot.querySelector("#sqa-memo")?.value || "";
+                draft.todoStatus = Number(
+                  modalRoot.querySelector("#sqa-tstatus")?.value ??
+                    draft.todoStatus
+                );
+                draft.todoContentsText =
+                  modalRoot.querySelector("#sqa-tcontents")?.value ??
+                  draft.todoContentsText;
+                draft.moneyEnabled = Boolean(
+                  modalRoot.querySelector("#sqa-money-on")?.checked
+                );
+                draft.moneyType =
+                  modalRoot.querySelector("#sqa-mtype")?.value ||
+                  draft.moneyType;
+                draft.moneyAmount =
+                  modalRoot.querySelector("#sqa-mamt")?.value ??
+                  draft.moneyAmount;
+                draft.moneyCategory =
+                  modalRoot.querySelector("#sqa-mcat")?.value ||
+                  draft.moneyCategory;
+                draft.coAuthors = Array.from(
+                  modalRoot.querySelectorAll("[data-sqa-co]:checked")
+                ).map((cb) => cb.dataset.sqaCo);
+                modalRoot
+                  .querySelectorAll("[data-sqa-pmemo]")
+                  .forEach((inp) => {
+                    const idx = Number(inp.dataset.sqaPmemo);
+                    if (draft.photos[idx]) draft.photos[idx].memo = inp.value;
+                  });
+              };
+
+              modalRoot.querySelector("#sqa-close").onclick = () =>
+                window.closeModal?.();
+              modalRoot.querySelectorAll("[data-sqa-kind]").forEach((btn) => {
+                btn.onclick = () => {
+                  syncDraft();
+                  draft.kind = btn.dataset.sqaKind;
+                  drawQuickAdd();
+                };
+              });
+              modalRoot
+                .querySelector("#sqa-money-on")
+                ?.addEventListener("change", () => {
+                  syncDraft();
+                  drawQuickAdd();
+                });
+
+              const pickBtn = modalRoot.querySelector("#sqa-ph-pick");
+              const fileInp = modalRoot.querySelector("#sqa-ph-input");
+              if (pickBtn && fileInp) {
+                pickBtn.onclick = () => {
+                  syncDraft();
+                  fileInp.value = "";
+                  fileInp.click();
+                };
+                fileInp.onchange = async (e) => {
+                  syncDraft();
+                  if (typeof window.appendPhotosFromFiles === "function") {
+                    await window.appendPhotosFromFiles(
+                      e.target.files,
+                      draft.photos
+                    );
+                  }
+                  drawQuickAdd();
+                };
+              }
+              modalRoot.querySelectorAll("[data-sqa-pdel]").forEach((btn) => {
+                btn.onclick = () => {
+                  syncDraft();
+                  draft.photos.splice(Number(btn.dataset.sqaPdel), 1);
+                  drawQuickAdd();
+                };
+              });
+
+              modalRoot.querySelector("#sqa-save").onclick = () => {
+                syncDraft();
+                const title = draft.title.trim();
+                if (!title)
+                  return toastFn("タイトルを入力してください", "error");
+                const amt = Number(draft.moneyAmount) || 0;
+                const contents = draft.todoContentsText
+                  .split(/[／/]/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((text) => ({
+                    id: "tc_" + Math.random().toString(36).slice(2, 7),
+                    text,
+                    status: draft.todoStatus,
+                  }));
+                createAndSaveSharedEntry(gid, draft.kind, {
+                  title,
+                  date: draft.date,
+                  time: draft.time,
+                  endTime: draft.endTime,
+                  location: draft.location,
+                  memos: [draft.memo].filter(Boolean),
+                  photos: draft.photos,
+                  status: draft.todoStatus,
+                  contents,
+                  money:
+                    draft.moneyEnabled && amt > 0
+                      ? {
+                          type: draft.moneyType,
+                          total: amt,
+                          category: draft.moneyCategory || "食費",
+                        }
+                      : null,
+                  coAuthors: draft.coAuthors,
+                });
+                window.closeModal?.();
+              };
+            };
+
             modalRoot.classList.remove("hidden");
             modalRoot.classList.add("flex");
             modalRoot.onclick = (e) => {
               if (e.target === modalRoot) window.closeModal?.();
             };
-            document.getElementById("sqa-close").onclick = () =>
-              window.closeModal?.();
-            document.getElementById("sqa-save").onclick = () => {
-              const title = (
-                document.getElementById("sqa-title")?.value || ""
-              ).trim();
-              if (!title) {
-                toastFn("タイトルを入力してください", "error");
-                return;
-              }
-              const coAuthors = Array.from(
-                modalRoot.querySelectorAll("[data-sqa-co]:checked")
-              ).map((cb) => cb.dataset.sqaCo);
-              createAndSaveSharedEntry(gid, kind, {
-                title,
-                date: document.getElementById("sqa-date")?.value || "",
-                time: document.getElementById("sqa-time")?.value || "",
-                location: document.getElementById("sqa-loc")?.value || "",
-                memos: [
-                  document.getElementById("sqa-memo")?.value || "",
-                ].filter(Boolean),
-                coAuthors,
-              });
-              window.closeModal?.();
-            };
+
+            drawQuickAdd();
           };
 
           if (!stage._shQuickAddBound) {
@@ -45323,7 +46131,11 @@
                     editCard.dataset.editDate ||
                     sharedState.focusDate ||
                     getTodayStr();
-                  if (typeof openAnalyticsRecordDetailModal === "function") {
+                  if (gData?.items?.some((x) => x.id === id)) {
+                    openSharedItemEditModal(sharedState.activeGroupId, id);
+                  } else if (
+                    typeof openAnalyticsRecordDetailModal === "function"
+                  ) {
                     openAnalyticsRecordDetailModal(kind, id, dStr);
                   }
                 }
@@ -46376,13 +47188,20 @@
                   "error"
                 );
               }
-              const db = await ensureFirestoreReady();
-              if (!db || !navigator.onLine) {
+              if (!navigator.onLine) {
                 return toastFn(
-                  "オンライン状態で既存グループを確認してください",
+                  "オフラインです。通信を確認してください",
                   "error"
                 );
               }
+              const db = await ensureFirestoreReady();
+              if (!db) {
+                return toastFn(
+                  "クラウド接続に失敗しました（通信・Firebase設定を確認）",
+                  "error"
+                );
+              }
+
               try {
                 const snap = await db
                   .collection("sharedGroups")
@@ -47991,6 +48810,9 @@
           mountShareToggleOnRecordButton,
           exitSharedSnapshotMode,
           isSharedSnapshotActive: () => sharedSnapshotActive,
+          openSharedItemEditModal,
+          notifyMainSaveToShared,
+          notifyMainDeleteToShared,
         };
 
         window.addEventListener("DOMContentLoaded", () => {
