@@ -43518,19 +43518,40 @@
           const db = await ensureFirestoreReady();
           if (!db) return false;
           try {
-            const cleanPayload = JSON.parse(
-              JSON.stringify(gData, (k, v) =>
-                (k === "dataUrl" || k === "src") &&
-                typeof v === "string" &&
-                v.startsWith("data:")
-                  ? undefined
-                  : v
-              )
-            );
+            const sanitizeFirestoreValue = (val, depth = 0) => {
+              if (depth > 12) return null;
+              if (val === undefined || typeof val === "function") return null;
+              if (val === null) return null;
+              if (typeof val === "number") {
+                return Number.isFinite(val) ? val : 0;
+              }
+              if (typeof val === "string") {
+                return val.startsWith("data:") ? "" : val;
+              }
+              if (typeof val === "boolean") return val;
+              if (Array.isArray(val)) {
+                return val
+                  .map((v) => sanitizeFirestoreValue(v, depth + 1))
+                  .filter((v) => v !== null && v !== undefined);
+              }
+              if (typeof val === "object") {
+                const out = {};
+                Object.entries(val).forEach(([k, v]) => {
+                  if (!k || k.includes(".") || k.includes("/")) return;
+                  const sv = sanitizeFirestoreValue(v, depth + 1);
+                  if (sv !== undefined) out[k] = sv;
+                });
+                return out;
+              }
+              return String(val);
+            };
+
+            const cleanPayload = sanitizeFirestoreValue(gData);
             await db
               .collection("sharedGroups")
               .doc(gid)
               .set(cleanPayload, { merge: true });
+            sharedState.lastError = "";
             return true;
           } catch (err) {
             console.warn("Shared group push failed:", err);
