@@ -34609,38 +34609,67 @@
           updateBoxOnly();
 
           let dragging = false;
+          let activePointerId = null;
           let sx0 = 0;
           let sy0 = 0;
           let cx0 = centerX;
           let cy0 = centerY;
 
+          cropBox.style.touchAction = "none";
+
           const handlePointerMove = (e) => {
             if (!dragging) return;
+            if (activePointerId !== null && e.pointerId !== activePointerId)
+              return;
+            e.preventDefault();
+            e.stopPropagation();
             const rect = stage.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
             centerX = cx0 + (e.clientX - sx0) / rect.width;
             centerY = cy0 + (e.clientY - sy0) / rect.height;
             updateBoxOnly();
           };
-          const handlePointerUp = () => {
+
+          const handlePointerUp = (e) => {
+            if (!dragging) return;
+            if (activePointerId !== null && e.pointerId !== activePointerId)
+              return;
             dragging = false;
+            try {
+              if (cropBox.hasPointerCapture?.(activePointerId)) {
+                cropBox.releasePointerCapture(activePointerId);
+              }
+            } catch (_) {}
+            activePointerId = null;
           };
 
           cropBox.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
             dragging = true;
+            activePointerId = e.pointerId;
             sx0 = e.clientX;
             sy0 = e.clientY;
             cx0 = centerX;
             cy0 = centerY;
+            try {
+              cropBox.setPointerCapture?.(e.pointerId);
+            } catch (_) {}
           });
-          window.addEventListener("pointermove", handlePointerMove);
+
+          window.addEventListener("pointermove", handlePointerMove, {
+            passive: false,
+          });
           window.addEventListener("pointerup", handlePointerUp);
+          window.addEventListener("pointercancel", handlePointerUp);
 
           const closeCrop = () => {
             window.removeEventListener("pointermove", handlePointerMove);
             window.removeEventListener("pointerup", handlePointerUp);
+            window.removeEventListener("pointercancel", handlePointerUp);
             modal.remove();
           };
+
           modal.querySelector("#pc-cancel").onclick = closeCrop;
           modal.querySelector("#pc-rot-left").onclick = () => {
             deg = (deg - 90 + 360) % 360;
@@ -43657,9 +43686,20 @@
             const uploaded = [];
             for (const p of rawPhotos) {
               if (typeof uploadPhotoEntryToCloudinaryIfNeeded === "function") {
-                uploaded.push(
-                  await uploadPhotoEntryToCloudinaryIfNeeded(gid, p)
-                );
+                try {
+                  const res = await uploadPhotoEntryToCloudinaryIfNeeded(
+                    gid,
+                    p
+                  );
+                  uploaded.push(res || p);
+                } catch (err) {
+                  console.warn("Shared photo upload failed:", err);
+                  toastFn(
+                    "写真のクラウド保存に失敗しました（通信・Cloudinary設定を確認）",
+                    "error"
+                  );
+                  uploaded.push(p);
+                }
               } else {
                 uploaded.push(p);
               }
@@ -44084,9 +44124,15 @@
                             <input id="sh-money" type="checkbox" checked class="accent-[#C99464]" />
                             <span>お金情報</span>
                           </label>
+                          <label class="flex items-center gap-2 p-2 rounded-xl bg-pastel-sky/60 border border-blue-200 font-bold text-pastel-skyText">
+                            <input id="sh-timeline" type="checkbox" checked class="accent-[#4F83A8]" />
+                            <span>📰 タイムラインにも共有する</span>
+                          </label>
                         </div>
                         <button id="sh-send" type="button" class="w-full py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">選択した内容で共有・同期する</button>
-                      </div>
+                        
+                        
+                        </div>
                     `;
           modalRoot.classList.remove("hidden");
           modalRoot.classList.add("flex");
@@ -44104,6 +44150,9 @@
             const useMemos = document.getElementById("sh-memos").checked;
             const usePhotos = document.getElementById("sh-photos").checked;
             const useMoney = document.getElementById("sh-money").checked;
+            const useTimeline = Boolean(
+              document.getElementById("sh-timeline")?.checked
+            );
 
             const normalizedPhotos = usePhotos
               ? normalizeSharedPhotosKeepMeta(safeRecord.photos, locText)
@@ -44164,6 +44213,7 @@
                   : {},
               comments:
                 existingIdx >= 0 ? gData.items[existingIdx].comments || [] : [],
+              showInTimeline: useTimeline,
               updatedAt: Date.now(),
             };
 
@@ -44210,9 +44260,11 @@
                 date: dStr,
                 item: x,
                 checked: true,
+                showInTimeline: true,
                 label: `📌 ${x.title || "予定"}`,
               })
             );
+
             rec.todos.forEach((x) =>
               entries.push({
                 kind: "todo",
@@ -44322,12 +44374,22 @@
                       : [];
                     return `
                     <div class="p-2.5 rounded-2xl bg-white border border-cream-200 space-y-1.5">
-                      <label class="flex items-center gap-2 text-xs font-bold">
-                        <input type="checkbox" data-mds-item="${i}" ${
+                      <div class="flex items-center justify-between gap-2">
+                        <label class="flex items-center gap-2 text-xs font-bold">
+                          <input type="checkbox" data-mds-item="${i}" ${
                       e.checked ? "checked" : ""
                     } class="accent-[#4F83A8]" />
-                        <span>${escSafe(e.date)} ${escSafe(e.label)}</span>
-                      </label>
+                          <span>${escSafe(e.date)} ${escSafe(e.label)}</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 text-[10.5px] font-bold text-pastel-skyText shrink-0">
+                          <input type="checkbox" data-mds-tl="${i}" ${
+                      e.showInTimeline !== false ? "checked" : ""
+                    } class="accent-[#4F83A8]" />
+                          <span>📰TL</span>
+                        </label>
+                      </div>
+                      
+                      
                       ${memos
                         .map((m, mi) => {
                           const mk = `${e.kind}_${e.item.id}_${mi}`;
@@ -44363,6 +44425,13 @@
                 entries[Number(cb.dataset.mdsItem)].checked = cb.checked;
               };
             });
+
+            modalRoot.querySelectorAll("[data-mds-tl]").forEach((cb) => {
+              cb.onchange = () => {
+                entries[Number(cb.dataset.mdsTl)].showInTimeline = cb.checked;
+              };
+            });
+
             modalRoot.querySelectorAll("[data-mds-memo]").forEach((cb) => {
               cb.onchange = () => {
                 if (cb.checked) excludedMemoKeys.delete(cb.dataset.mdsMemo);
@@ -44425,6 +44494,9 @@
                   authorId: sharedState.profile.memberId,
                   authorName: sharedState.profile.name || "メンバー",
                   authorAvatar: sharedState.profile.avatarUrl || "",
+                  updatedAt: Date.now(),
+
+                  showInTimeline: e.showInTimeline !== false,
                   updatedAt: Date.now(),
                 };
 
@@ -46967,9 +47039,11 @@
                                 </div>`;
 
             const safePicked = picked === "joint" ? "joint" : "all";
-            const safeItems = gData.items.filter((it) =>
-              isItemForMember(it, safePicked)
+            const safeItems = gData.items.filter(
+              (it) =>
+                it.showInTimeline !== false && isItemForMember(it, safePicked)
             );
+
             bodyHtml = `
                                 <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
                                   <button type="button" data-sh-member="all" class="px-2.5 py-1 rounded-full border text-[11px] font-bold shrink-0 ${
@@ -48624,7 +48698,6 @@
                   const actionBtn = el.closest(
                     "[data-sh-item-edit], [data-sh-item-del], [data-sh-react], [data-sh-thread-toggle], [data-sh-pin], [data-sh-board], [data-sh-import], [data-sh-joint], [data-sh-cmt-btn], [data-sh-reply-btn]"
                   );
-
                   if (!actionBtn) {
                     const cardOpen = el.closest("[data-sh-card-open]");
                     const gidNow = sharedState.activeGroupId;
@@ -48632,7 +48705,7 @@
                     if (
                       cardOpen &&
                       !el.closest(
-                        "button, a, input, textarea, select, [data-open-loc]"
+                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del]"
                       ) &&
                       gidNow &&
                       gDataNow
@@ -48643,21 +48716,7 @@
                         e.stopImmediatePropagation();
                       }
                       const targetId = cardOpen.dataset.shCardOpen;
-                      const hit = (gDataNow.items || []).find(
-                        (x) => x && x.id === targetId
-                      );
-                      if (
-                        typeof openAnalyticsRecordDetailModal === "function"
-                      ) {
-                        enterSharedSnapshotMode(gDataNow);
-                        openAnalyticsRecordDetailModal(
-                          hit?.kind || "activity",
-                          targetId,
-                          hit?.date || ""
-                        );
-                      } else {
-                        openSharedItemDetailModal(gidNow, targetId);
-                      }
+                      openSharedItemDetailModal(gidNow, targetId);
                     }
                     return;
                   }
