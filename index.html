@@ -43852,25 +43852,67 @@
           if (!db) return false;
 
           try {
-            gData.items = await uploadSharedItemsPhotos(gid, gData.items);
+            // 1. 写真保存（Cloudinary必須）：未アップロードの data: 画像があれば必ず送信する
+            const hasInlinePhoto = (gData.items || []).some((it) =>
+              (it?.photos || []).some((p) => {
+                const src =
+                  typeof p === "string"
+                    ? p
+                    : p?.dataUrl || p?.src || p?.image || "";
+                const url =
+                  typeof p === "object"
+                    ? p?.url || p?.secure_url || p?.cloudinaryUrl || ""
+                    : "";
+                return (
+                  String(src).startsWith("data:") &&
+                  !String(url).startsWith("http")
+                );
+              })
+            );
+
+            if (hasInlinePhoto) {
+              if (
+                typeof isCloudinaryConfigured !== "function" ||
+                !isCloudinaryConfigured()
+              ) {
+                throw new Error(
+                  "写真保存(Cloudinary)が未設定のため保存できません"
+                );
+              }
+              gData.items = await uploadSharedItemsPhotos(gid, gData.items);
+
+              // アップロード後も data: が残っていたら必須条件エラーとして中断
+              const stillInline = (gData.items || []).some((it) =>
+                (it?.photos || []).some((p) => {
+                  const u =
+                    typeof p === "string"
+                      ? p
+                      : p?.url || p?.secure_url || p?.dataUrl || p?.src || "";
+                  return String(u).startsWith("data:");
+                })
+              );
+              if (stillInline) {
+                throw new Error("写真のクラウド保存が完了しませんでした");
+              }
+            }
+
             saveLocalSharedState();
 
             const sanitizeFirestoreValue = (val, depth = 0) => {
-              if (depth > 12) return null;
-              if (val === undefined || typeof val === "function") return null;
+              if (depth > 10) return null;
+              if (val === undefined || typeof val === "function")
+                return undefined;
               if (val === null) return null;
-              if (typeof val === "number") {
+              if (typeof val === "number")
                 return Number.isFinite(val) ? val : 0;
-              }
-              if (typeof val === "string") {
-                return val;
-              }
-
               if (typeof val === "boolean") return val;
+              if (typeof val === "string") {
+                return val.startsWith("data:") ? "" : val;
+              }
               if (Array.isArray(val)) {
                 return val
                   .map((v) => sanitizeFirestoreValue(v, depth + 1))
-                  .filter((v) => v !== null && v !== undefined);
+                  .filter((v) => v !== undefined && v !== null);
               }
               if (typeof val === "object") {
                 const out = {};
@@ -43889,33 +43931,25 @@
               const normalized = rawList
                 .map((p) => {
                   if (typeof p === "string") {
-                    return p.startsWith("data:") ? null : { url: p };
+                    return /^https?:\/\//i.test(p)
+                      ? { url: p, dataUrl: p, src: p }
+                      : null;
                   }
                   if (!p || typeof p !== "object") return null;
-                  const url =
-                    p.url ||
-                    p.secure_url ||
-                    p.cloudinaryUrl ||
-                    p.photoUrl ||
-                    p.dataUrl ||
-                    p.src ||
-                    "";
-                  if (!url || String(url).startsWith("data:")) return null;
+                  const url = [
+                    p.secure_url,
+                    p.url,
+                    p.cloudinaryUrl,
+                    p.photoUrl,
+                    p.dataUrl,
+                    p.src,
+                  ].find(
+                    (u) => typeof u === "string" && /^https?:\/\//i.test(u)
+                  );
+                  if (!url) return null;
                   return { ...p, url, dataUrl: url, src: url };
                 })
                 .filter(Boolean);
-
-              const fallbackUrl = [item.photoUrl, item.imageUrl, item.url].find(
-                (u) => typeof u === "string" && u && !u.startsWith("data:")
-              );
-
-              if (!normalized.length && fallbackUrl) {
-                normalized.push({
-                  url: fallbackUrl,
-                  dataUrl: fallbackUrl,
-                  src: fallbackUrl,
-                });
-              }
 
               return {
                 ...item,
@@ -43925,10 +43959,14 @@
             };
 
             const preparedData = {
-              ...gData,
-              items: Array.isArray(gData.items)
-                ? gData.items.map(normalizeSharedPhotos)
-                : [],
+              updatedAt: Date.now(),
+              members: gData.members || {},
+              announcements: (gData.announcements || []).slice(0, 50),
+              boardFolders: gData.boardFolders || [],
+              boardPosts: (gData.boardPosts || []).slice(0, 100),
+              items: (gData.items || [])
+                .slice(0, 200)
+                .map(normalizeSharedPhotos),
             };
 
             const cleanPayload = sanitizeFirestoreValue(preparedData);
