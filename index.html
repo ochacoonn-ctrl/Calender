@@ -5329,10 +5329,34 @@
         return Array.from(idMap.values());
       }
 
+      function stripSharedItemsFromMainData(rawData) {
+        if (!rawData || typeof rawData !== "object") return rawData;
+        const isSharedItem = (it) => {
+          if (!it || typeof it !== "object") return false;
+          const id = String(it.id || "");
+          return id.startsWith("sh_") || Boolean(it.sharedSourceId);
+        };
+        const keys = [
+          "schedules",
+          "todos",
+          "healthLogs",
+          "moneyLogs",
+          "activityLogs",
+          "photoLogs",
+        ];
+        keys.forEach((k) => {
+          if (Array.isArray(rawData[k])) {
+            rawData[k] = rawData[k].filter((x) => !isSharedItem(x));
+          }
+        });
+        return rawData;
+      }
+
       function saveAppData(data) {
         if (window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()) {
           return;
         }
+        stripSharedItemsFromMainData(data);
         const prevData =
           typeof state !== "undefined" && state && state.data
             ? state.data
@@ -43256,6 +43280,17 @@
               state.timetableView.pendingJumpNow = true;
             }
             renderApp();
+            if (nextNav === "search") {
+              const shApi = window.CreamLifeSharedSpace;
+              const gid =
+                shApi?.state?.activeGroupId || shApi?.state?.groups?.[0]?.id;
+              if (
+                gid &&
+                typeof shApi?.reloadGroupFromFirestore === "function"
+              ) {
+                shApi.reloadGroupFromFirestore(gid, false);
+              }
+            }
           };
         });
       }
@@ -44249,6 +44284,11 @@
 
             if (existingIdx >= 0) gData.items[existingIdx] = payload;
             else gData.items.unshift(payload);
+
+            // 共有送信では大元カレンダーへ追加しない（大元はそのまま維持）
+            if (typeof state !== "undefined" && state.data) {
+              stripSharedItemsFromMainData(state.data);
+            }
 
             pushNotice(
               gData,
@@ -48532,8 +48572,9 @@
               }
 
               if (nextSub === "calendar" && nextDate) {
-                sharedState.calTab = "day1";
+                sharedState.calTab = "month1";
               }
+
               if (typeof infiniteCal !== "undefined") {
                 infiniteCal.forceJump = true;
               }
@@ -48836,17 +48877,16 @@
                     );
                     if (!it) return;
                     confirmAction(
-                      "共有記録の削除",
+                      "タイムラインから削除",
                       `「${
                         it.title || "この記録"
-                      }」を共有タブから削除しますか？`,
+                      }」をタイムラインからのみ削除しますか？（カレンダー・時間割・ToDo・記録集計・掲示板には残ります）`,
                       async () => {
-                        gData.items = (gData.items || []).filter(
-                          (x) => x.id !== targetId
-                        );
+                        it.showInTimeline = false;
+                        it.updatedAt = Date.now();
                         syncNow();
 
-                        toastFn("共有側から削除しました🗑️");
+                        toastFn("タイムラインから削除しました🗑️");
                       }
                     );
                     return;
