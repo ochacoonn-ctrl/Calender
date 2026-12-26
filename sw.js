@@ -1,5 +1,10 @@
-const CACHE_NAME = "creamlife-cache-v4";
-const APP_SHELL = ["./", "./index.html", "./manifest.json"];
+const CACHE_NAME = "creamlife-cache-v5";
+const APP_SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./apple-touch-icon.png",
+];
 
 // インストール時にアプリ本体を端末にキャッシュ
 self.addEventListener("install", (event) => {
