@@ -1919,9 +1919,11 @@
         scroll-snap-align: none !important;
       }
 
-      /* 共有タブ・写真カード内のURLを青色でくっきり表示 */
+      /* 共有タブ・写真カード・記録集計内のURLを青色でくっきり表示 */
       #cream-shared-space-root a[href],
       [data-sh-card-id] a[href],
+      [data-photo-meta-card] a[href],
+      [data-an-results] a[href],
       .cal-photo-strip a[href] {
         color: #2b6cb0 !important;
         text-decoration: underline !important;
@@ -20892,12 +20894,16 @@
                                                     }
                                                     ${
                                                       pMemo
-                                                        ? `<div class="text-[8.5px] leading-tight break-words">📝${esc(
+                                                        ? `<div class="text-[8.5px] leading-tight break-words">📝${safeLinkifyHtml(
                                                             pMemo
                                                           )}</div>`
                                                         : ""
                                                     }
-                                                  </div>
+
+
+
+
+</div>
                                                 `;
                                               })
                                               .filter(Boolean)
