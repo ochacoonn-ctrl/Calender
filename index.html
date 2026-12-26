@@ -33444,13 +33444,74 @@
             return;
           }
           appUpdateState.running = true;
-          setAppUpdateUi(
-            10,
-            "⬆️ アップデート中 (10%)",
-            "更新を確認しています..."
-          );
 
           try {
+            // 1. アップデート前に必ずデータ保存（端末＋クラウド）
+            setAppUpdateUi(
+              8,
+              "⬆️ 保存してから更新中 (8%)",
+              "現在のデータを保存中..."
+            );
+            if (
+              !window.CreamLifeSharedSpace?.isSharedSnapshotActive?.() &&
+              typeof state !== "undefined" &&
+              state.data &&
+              typeof saveAppData === "function"
+            ) {
+              saveAppData(state.data);
+            }
+
+            if (typeof fbState !== "undefined" && fbState.syncId) {
+              if (
+                (!fbState.db || !fbState.sdkLoaded) &&
+                typeof initFirebaseBackground === "function"
+              ) {
+                setAppUpdateUi(
+                  15,
+                  "⬆️ 保存してから更新中 (15%)",
+                  "クラウドに接続中..."
+                );
+                await initFirebaseBackground();
+              }
+              if (fbState.db && typeof pushToFirestoreNow === "function") {
+                setAppUpdateUi(
+                  22,
+                  "⬆️ 保存してから更新中 (22%)",
+                  "クラウドへ保存中..."
+                );
+                await pushToFirestoreNow();
+              }
+            }
+
+            // 1.5. 共有グループ（＋共有写真）も保存
+            const shApi = window.CreamLifeSharedSpace;
+            const shGroups = Array.isArray(shApi?.state?.groups)
+              ? shApi.state.groups
+              : [];
+            if (
+              shGroups.length > 0 &&
+              typeof shApi?.pushGroupToFirestore === "function"
+            ) {
+              for (let i = 0; i < shGroups.length; i++) {
+                const gid = shGroups[i]?.id;
+                if (!gid) continue;
+                const pct = 24 + Math.round(((i + 1) / shGroups.length) * 6);
+                setAppUpdateUi(
+                  pct,
+                  `⬆️ 保存してから更新中 (${pct}%)`,
+                  `共有グループを保存中 (${i + 1}/${shGroups.length})...`
+                );
+                await shApi.pushGroupToFirestore(gid).catch(() => {});
+              }
+            }
+
+            // 2. 保存完了後にアップデート処理へ進む
+            setAppUpdateUi(
+              30,
+              "⬆️ アップデート中 (30%)",
+              "更新を確認しています..."
+            );
+
             if ("serviceWorker" in navigator) {
               const regs = await navigator.serviceWorker.getRegistrations();
               setAppUpdateUi(
