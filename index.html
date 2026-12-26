@@ -5034,192 +5034,12 @@
           dt.getMonth() >= 1 ? dt.getFullYear() + 1 : dt.getFullYear();
 
         return {
-          schedules: [
-            {
-              id: uid(),
-              date: today,
-              startTime: "14:00",
-              endTime: "15:30",
-              title: "カフェで読書＆スケジュール整理",
-              location: "カフェ",
-              color: "latte",
-              memos: ["お気に入りのノートを持っていく"],
-              countdownEnabled: false,
-              countdownLabel: "",
-              showInOverview: true,
-              overviewFields: {
-                title: true,
-                time: true,
-                location: false,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-            {
-              id: uid(),
-              date: addDays(today, 1),
-              startTime: "10:00",
-              endTime: "11:30",
-              title: "図書館で勉強",
-              location: "図書館",
-              color: "sky",
-              memos: ["過去問集を持参"],
-              countdownEnabled: false,
-              countdownLabel: "",
-              showInOverview: true,
-              overviewFields: {
-                title: true,
-                time: true,
-                location: false,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-            {
-              id: uid(),
-              date: addDays(today, 12),
-              startTime: "",
-              endTime: "",
-              title: "模試・目標チェック日",
-              location: "",
-              color: "peach",
-              memos: ["弱点ノートを見直す"],
-              countdownEnabled: true,
-              countdownLabel: "模試",
-              showInOverview: true,
-              overviewFields: {
-                title: true,
-                time: false,
-                location: false,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-          ],
-          todos: [
-            {
-              id: uid(),
-              date: today,
-              time: "18:00",
-              category: "買い物",
-              location: "スーパー",
-              title: "夜ご飯の買い出し",
-              contents: [
-                { id: uid(), text: "野菜とフルーツ", status: 0 },
-                { id: uid(), text: "牛乳・ヨーグルト", status: 0 },
-              ],
-              memos: ["エコバッグを忘れずに"],
-              color: "mint",
-              status: 0,
-              pinned: true,
-              showInStartup: true,
-              completedDate: "",
-              completedTime: "",
-              syncCalendar: true,
-              countdownEnabled: false,
-              countdownLabel: "",
-              showInOverview: true,
-              overviewFields: {
-                title: true,
-                time: false,
-                location: true,
-                contents: false,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-          ],
-          healthLogs: [
-            {
-              id: uid(),
-              date: today,
-              time: "08:30",
-              title: "朝の体調チェック",
-              location: "自宅",
-              color: "rose",
-              mood: 4,
-              headache: false,
-              headacheTime: "",
-              headacheMemo: "",
-              medicine: false,
-              medicineTime: "",
-              medicineMemo: "",
-              headacheMeds: [],
-              otherMeds: [],
-              memos: ["よく眠れた"],
-              showInOverview: true,
-              overviewFields: {
-                mood: true,
-                title: false,
-                time: false,
-                location: false,
-                headache: true,
-                medicine: true,
-                otherMeds: true,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-          ],
-          moneyLogs: [
-            {
-              id: uid(),
-              date: today,
-              time: "14:15",
-              type: "expense",
-              category: "カフェ・外食",
-              paymentMethod: "交通系IC",
-              location: "カフェ",
-              color: "butter",
-              items: [
-                { name: "カフェラテ", amount: 480, favorite: true, rating: 5 },
-                { name: "スコーン", amount: 320, favorite: false, rating: 4 },
-              ],
-              total: 800,
-              favorite: true,
-              rating: 5,
-              memos: ["落ち着いた席で過ごしやすかった"],
-              showInOverview: true,
-              overviewFields: {
-                total: true,
-                category: true,
-                payment: false,
-                location: false,
-                time: false,
-                items: false,
-                favRating: true,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-          ],
-          activityLogs: [
-            {
-              id: uid(),
-              date: today,
-              time: "07:30",
-              type: "walk",
-              title: "朝の公園散歩",
-              location: "公園",
-              durationMinutes: 25,
-              favorite: true,
-              rating: 4,
-              mealItems: [],
-              color: "mint",
-              memos: ["空気がさわやかだった"],
-              showInOverview: true,
-              overviewFields: {
-                title: true,
-                duration: true,
-                time: false,
-                location: false,
-                favRating: true,
-                mealItems: false,
-                memoShows: [false],
-              },
-              photos: [],
-            },
-          ],
+          schedules: [],
+          todos: [],
+          healthLogs: [],
+          moneyLogs: [],
+          activityLogs: [],
+
           dailyTasks: [
             { id: "dt_water", name: "お水をしっかり飲む" },
             { id: "dt_stretch", name: "ストレッチ 5分" },
@@ -26707,16 +26527,41 @@
       }
 
       function openAnalyticsRecordDetailModal(kind, id, fallbackDate = "") {
-        const rec = findRecordByKindAndId(kind, id);
+        const shApi = window.CreamLifeSharedSpace;
+        const gid = shApi?.state?.activeGroupId;
+        const gData = gid && shApi?.state?.cache?.[gid];
+        const sharedHit =
+          (gData?.items || []).find((x) => x && x.id === id) || null;
+
+        const rec =
+          findRecordByKindAndId(kind, id) ||
+          (sharedHit
+            ? {
+                ...sharedHit,
+                startTime: sharedHit.time || "",
+                endTime: sharedHit.endTime || "",
+                type:
+                  sharedHit.kind === "activity"
+                    ? sharedHit.activityType || "other"
+                    : sharedHit.kind,
+                total: sharedHit.money?.total ?? sharedHit.total ?? 0,
+                category:
+                  sharedHit.money?.category || sharedHit.category || "共有記録",
+                paymentMethod: sharedHit.money?.paymentMethod || "共有",
+                items: sharedHit.money?.items || [],
+              }
+            : null);
+
         if (!rec) {
           openEntryModal(kind, id, fallbackDate || getTodayStr());
           return;
         }
+
         const root = document.getElementById("modal-root");
         if (!root) return;
 
         root.innerHTML = `
-                                                                                                    <div class="bg-cream-50 w-full max-w-[430px] max-h-[88dvh] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl flex flex-col overflow-hidden space-y-3">
+  <div class="bg-cream-50 w-full max-w-[430px] max-h-[88dvh] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl flex flex-col overflow-hidden space-y-3">
                                                                                                       <div class="flex items-center justify-between border-b border-cream-200 pb-2 shrink-0">
                                                                                                         <h3 class="text-sm font-bold text-cream-800">📄 記録詳細</h3>
                                                                                                         <button id="ard-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 text-cream-700 font-bold">✕</button>
@@ -26730,8 +26575,17 @@
                                                                                                           }
                                                                                                         )}
                                                                                                       </div>
+                                                                                                      ${
+                                                                                                        sharedHit &&
+                                                                                                        gid
+                                                                                                          ? `<div class="pt-2 border-t border-cream-200 shrink-0">
+                                                                                                               <button id="ard-import" type="button" class="w-full py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold active:scale-95 transition">📥 大元へ取込</button>
+                                                                                                             </div>`
+                                                                                                          : ""
+                                                                                                      }
                                                                                                     </div>
-                                                                                                  `;
+                                                                                                    
+                                                                                                    `;
 
         root.classList.remove("hidden");
         root.classList.add("flex");
@@ -26740,9 +26594,18 @@
           if (e.target === root) closeModal();
         };
         document.getElementById("ard-close").onclick = closeModal;
+
         const editBtn = root.querySelector("[data-detail-edit-kind]");
         if (editBtn) {
           editBtn.onclick = () => {
+            if (
+              sharedHit &&
+              gid &&
+              typeof shApi?.openSharedItemEditModal === "function"
+            ) {
+              shApi.openSharedItemEditModal(gid, sharedHit.id);
+              return;
+            }
             openEntryModal(
               editBtn.dataset.detailEditKind,
               editBtn.dataset.detailEditId,
@@ -26751,7 +26614,78 @@
           };
         }
 
-        // openAnalyticsRecordDetailModal の末尾に追加
+        const importBtn = document.getElementById("ard-import");
+        if (importBtn && sharedHit) {
+          importBtn.onclick = () => {
+            closeModal();
+            if (typeof shApi?.exitSharedSnapshotMode === "function") {
+              shApi.exitSharedSnapshotMode();
+            }
+            const d = state.data;
+            if (!d) return;
+            const newId =
+              typeof uid === "function" ? uid() : "imp_" + Date.now();
+            const base = {
+              id: newId,
+              date: sharedHit.date || getTodayStr(),
+              time: sharedHit.time || "",
+              title: sharedHit.title || "共有から取り込み",
+              location: sharedHit.location || "",
+              memos: Array.isArray(sharedHit.memos) ? [...sharedHit.memos] : [],
+              photos: Array.isArray(sharedHit.photos)
+                ? [...sharedHit.photos]
+                : [],
+              showInOverview: true,
+              updatedAt: Date.now(),
+            };
+            if (sharedHit.kind === "todo") {
+              d.todos = d.todos || [];
+              d.todos.push({
+                ...base,
+                category: "共有ToDo",
+                status: 0,
+                contents: [],
+                syncCalendar: true,
+              });
+            } else if (
+              sharedHit.money &&
+              Number(sharedHit.money.total) > 0 &&
+              sharedHit.kind !== "activity"
+            ) {
+              d.moneyLogs = d.moneyLogs || [];
+              d.moneyLogs.push({
+                ...base,
+                type: sharedHit.money.type || "expense",
+                category: sharedHit.money.category || "共有お金",
+                paymentMethod: sharedHit.money.paymentMethod || "共有",
+                total: Number(sharedHit.money.total) || 0,
+                items: Array.isArray(sharedHit.money.items)
+                  ? sharedHit.money.items
+                  : [],
+              });
+            } else if (sharedHit.kind === "activity") {
+              d.activityLogs = d.activityLogs || [];
+              d.activityLogs.push({
+                ...base,
+                type: "other",
+                types: ["other"],
+                durationMinutes: 0,
+              });
+            } else {
+              d.schedules = d.schedules || [];
+              d.schedules.push({
+                ...base,
+                startTime: sharedHit.time || "",
+                endTime: "",
+                color: "sky",
+              });
+            }
+            saveAppData?.(d);
+            renderApp();
+            showToast("大元へ取り込みました📥");
+          };
+        }
+
         root.querySelectorAll("[data-open-loc]").forEach((locEl) => {
           locEl.addEventListener(
             "click",
@@ -42345,131 +42279,99 @@
                                                                                                                   </div>
 
                                                                                                                   <div id="startup-scroll-body" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;" class="p-3.5 pb-6 space-y-3.5 cell-scroll">
-                                                                                                                                                                <section class="bg-gradient-to-br from-[#FFFDF8] via-[#FDF5E6] to-[#FBE9D7] rounded-3xl p-4 border-2 border-[#D49F6E] shadow-md space-y-2.5">
-                                                                                                                      <div class="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#EED3B3]">
-                                                                                                                        <div class="flex items-center gap-1.5">
-                                                                                                                          <span class="text-lg leading-none">📌</span>
-                                                                                                                          <h2 class="text-base font-extrabold text-[#5B3D1F]">今日の予定</h2>
-                                                                                                                          <span class="px-2 py-0.5 rounded-full bg-[#C99464] text-white text-[11px] font-bold">${
-                                                                                                                            todayRec
-                                                                                                                              .schedules
-                                                                                                                              .length
-                                                                                                                          }件</span>
-                                                                                                                        </div>
-                                                                                                                        <button type="button" data-st-add-sch="${todayStr}" class="px-3 py-1.5 rounded-2xl bg-[#C99464] text-white text-[11px] font-bold shadow-sm active:scale-95 transition">＋ 予定追加</button>
-                                                                                                                      </div>
+                                                                                                                    <section class="bg-gradient-to-br from-[#FFFDF8] via-[#FDF5E6] to-[#FBE9D7] rounded-3xl p-4 border-2 border-[#D49F6E] shadow-md space-y-2.5">
+  <div class="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#EED3B3]">
+    <div class="flex items-center gap-1.5">
+      <span class="text-lg leading-none">📌</span>
+      <h2 class="text-base font-extrabold text-[#5B3D1F]">今日の予定</h2>
+      <span class="px-2 py-0.5 rounded-full bg-[#C99464] text-white text-[11px] font-bold">${
+        todayRec.schedules.length
+      }件</span>
+    </div>
+    <button type="button" data-st-add-sch="${todayStr}" class="px-3 py-1.5 rounded-2xl bg-[#C99464] text-white text-[11px] font-bold shadow-sm active:scale-95 transition">＋ 予定追加</button>
+  </div>
 
-                                                                                                                      ${
-                                                                                                                        todayRec
-                                                                                                                          .schedules
-                                                                                                                          .length ===
-                                                                                                                        0
-                                                                                                                          ? `
-                                                                                                                        <div class="py-5 px-3 rounded-2xl bg-white/80 border border-dashed border-[#DFBE9B] text-center">
-                                                                                                                          <div class="text-sm font-bold text-cream-600">今日の予定はありません 🌿</div>
-                                                                                                                          <div class="text-[11px] text-cream-500 mt-0.5">のんびり過ごす日や、上のボタンから予定を追加できます</div>
-                                                                                                                        </div>
-                                                                                                                      `
-                                                                                                                          : `
-                                                                                                                        <div class="space-y-2.5">
-                                                                                                                          ${todayRec.schedules
-                                                                                                                            .map(
-                                                                                                                              (
-                                                                                                                                s
-                                                                                                                              ) => {
-                                                                                                                                const c =
-                                                                                                                                  getColorObj(
-                                                                                                                                    s.color
-                                                                                                                                  );
-                                                                                                                                const timeText =
-                                                                                                                                  s.startTime
-                                                                                                                                    ? s.endTime
-                                                                                                                                      ? `${s.startTime} 〜 ${s.endTime}`
-                                                                                                                                      : s.startTime
-                                                                                                                                    : "終日";
-                                                                                                                                return `
-                                                                                                                              <div data-st-edit="schedule" data-st-id="${
-                                                                                                                                s.id
-                                                                                                                              }" data-st-date="${todayStr}"
-                                                                                                                                   class="p-3.5 rounded-2xl border-2 shadow-sm cursor-pointer active:scale-[0.99] transition"
-                                                                                                                                   style="background:${
-                                                                                                                                     c.bg
-                                                                                                                                   }; border-color:${
-                                                                                                                                  c.border
-                                                                                                                                }; color:${
-                                                                                                                                  c.text
-                                                                                                                                };">
-                                                                                                                                <div class="flex items-center justify-between gap-2 mb-1">
-                                                                                                                                  <span class="px-2.5 py-0.5 rounded-full bg-white/85 text-xs font-extrabold">🕒 ${esc(
-                                                                                                                                    timeText
-                                                                                                                                  )}</span>
-                                                                                                                                  ${
-                                                                                                                                    s.countdownEnabled
-                                                                                                                                      ? `<span class="text-[10.5px] px-2 py-0.5 rounded-full bg-white/85 font-bold">⏳${esc(
-                                                                                                                                          s.countdownLabel ||
-                                                                                                                                            "予定"
-                                                                                                                                        )}</span>`
-                                                                                                                                      : `<span class="text-[10px] opacity-75 font-bold">編集 ›</span>`
-                                                                                                                                  }
-                                                                                                                                </div>
-                                                                                                                                <div class="text-[17px] font-extrabold leading-snug break-words">${linkifyTextHtml(
-                                                                                                                                  s.title ||
-                                                                                                                                    "（無題の予定）"
-                                                                                                                                )}</div>
-                                                                                                                                ${
-                                                                                                                                  s.location
-                                                                                                                                    ? `<div class="text-xs font-bold opacity-90 mt-1 break-words">📍 ${esc(
-                                                                                                                                        s.location
-                                                                                                                                      )}</div>`
-                                                                                                                                    : ""
-                                                                                                                                }
-                                                                                                                                ${
-                                                                                                                                  (
-                                                                                                                                    s.memos ||
-                                                                                                                                    []
-                                                                                                                                  ).filter(
-                                                                                                                                    Boolean
-                                                                                                                                  )
-                                                                                                                                    .length >
-                                                                                                                                  0
-                                                                                                                                    ? `
-                                                                                                                                  <div class="mt-2 space-y-1">
-                                                                                                                                    ${(
-                                                                                                                                      s.memos ||
-                                                                                                                                      []
-                                                                                                                                    )
-                                                                                                                                      .filter(
-                                                                                                                                        Boolean
-                                                                                                                                      )
-                                                                                                                                      .map(
-                                                                                                                                        (
-                                                                                                                                          m
-                                                                                                                                        ) => `
-                                                                                                                                      <div class="text-xs bg-white/75 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                                                                                                                        m
-                                                                                                                                      )}</div>
-                                                                                                                                    `
-                                                                                                                                      )
-                                                                                                                                      .join(
-                                                                                                                                        ""
-                                                                                                                                      )}
-                                                                                                                                  </div>
-                                                                                                                                `
-                                                                                                                                    : ""
-                                                                                                                                }
-                                                                                                                              </div>
-                                                                                                                            `;
-                                                                                                                              }
-                                                                                                                            )
-                                                                                                                            .join(
-                                                                                                                              ""
-                                                                                                                            )}
-                                                                                                                        </div>
-                                                                                                                      `
-                                                                                                                      }
-                                                                                                                    </section>
+  ${
+    todayRec.schedules.length === 0
+      ? `
+      <div class="py-5 px-3 rounded-2xl bg-white/80 border border-dashed border-[#DFBE9B] text-center">
+        <div class="text-sm font-bold text-cream-600">今日の予定はありません 🌿</div>
+        <div class="text-[11px] text-cream-500 mt-0.5">のんびり過ごす日や、上のボタンから予定を追加できます</div>
+      </div>
+    `
+      : `
+      <div class="space-y-2.5">
+        ${todayRec.schedules
+          .map((s) => {
+            const vc =
+              typeof getVividColorObj === "function"
+                ? getVividColorObj(s.color)
+                : { bg: "#8C5A32", border: "#6B4221", text: "#FFFFFF" };
+            const timeText = s.startTime
+              ? s.endTime
+                ? `${s.startTime} 〜 ${s.endTime}`
+                : s.startTime
+              : "終日";
+            return `
+          <div data-st-edit="schedule" data-st-id="${
+            s.id
+          }" data-st-date="${todayStr}"
+               class="p-3.5 rounded-2xl border-2 shadow-sm cursor-pointer active:scale-[0.99] transition"
+               style="background:${vc.bg}; border-color:${vc.border}; color:${
+              vc.text
+            };">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-black/25 text-white text-xs font-extrabold">🕒 ${esc(
+                timeText
+              )}</span>
+              ${
+                s.countdownEnabled
+                  ? `<span class="text-[10.5px] px-2 py-0.5 rounded-full bg-white text-[#4A3B2C] font-extrabold">⏳${esc(
+                      s.countdownLabel || "予定"
+                    )}</span>`
+                  : `<span class="text-[10px] text-white/90 font-bold">編集 ›</span>`
+              }
+            </div>
+            <div class="text-[17px] font-extrabold leading-snug break-words">${linkifyTextHtml(
+              s.title || "（無題の予定）"
+            )}</div>
+            ${
+              s.location
+                ? `<div class="text-xs font-bold text-white/95 mt-1 break-words">📍 ${esc(
+                    s.location
+                  )}</div>`
+                : ""
+            }
+            ${
+              (s.memos || []).filter(Boolean).length > 0
+                ? `
+              <div class="mt-2 space-y-1">
+                ${(s.memos || [])
+                  .filter(Boolean)
+                  .map(
+                    (m) => `
+                  <div class="text-xs bg-black/25 text-white rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+                    m
+                  )}</div>
+                `
+                  )
+                  .join("")}
+              </div>
+            `
+                : ""
+            }
+          </div>
+        `;
+          })
+          .join("")}
+      </div>
+    `
+  }
+</section>
 
-                                                                                                                    <section class="space-y-2">
+
+
+<section class="space-y-2">
                                                                                                                       <div class="px-1 text-xs font-bold text-cream-700">📆 明日・明後日の予定</div>
                                                                                                                       ${renderSubDayCard(
                                                                                                                         "明日",
@@ -46571,12 +46473,10 @@
                     editCard.dataset.editDate ||
                     sharedState.focusDate ||
                     getTodayStr();
-                  if (gData?.items?.some((x) => x.id === id)) {
-                    openSharedItemEditModal(sharedState.activeGroupId, id);
-                  } else if (
-                    typeof openAnalyticsRecordDetailModal === "function"
-                  ) {
+                  if (typeof openAnalyticsRecordDetailModal === "function") {
                     openAnalyticsRecordDetailModal(kind, id, dStr);
+                  } else if (gData?.items?.some((x) => x.id === id)) {
+                    openSharedItemEditModal(sharedState.activeGroupId, id);
                   }
                 }
               },
@@ -47386,6 +47286,154 @@
                             `;
         }
 
+        function openSharedItemDetailModal(groupId, itemId) {
+          const gid = groupId || sharedState.activeGroupId;
+          const gData = gid ? ensureGroupCache(gid) : null;
+          const it = (gData?.items || []).find((x) => x.id === itemId);
+          const modalRoot = document.getElementById("modal-root");
+          if (!it || !modalRoot) return;
+
+          const kindLabelMap = {
+            schedule: "📌 予定",
+            todo: "☑️ ToDo",
+            activity: "🌿 活動",
+            money: "💰 お金",
+            health: "🩺 体調",
+          };
+          const kindBadge = kindLabelMap[it.kind] || "🌿 記録";
+          const photos = Array.isArray(it.photos) ? it.photos : [];
+          const memos = Array.isArray(it.memos) ? it.memos.filter(Boolean) : [];
+          const locList = it.location
+            ? String(it.location)
+                .split(/[・、,]/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [];
+
+          const photosHtml =
+            photos.length > 0
+              ? `<div class="flex gap-2 overflow-x-auto no-scrollbar pb-1" style="touch-action: pan-x pan-y;">
+           ${photos
+             .map((p, i) => {
+               const src =
+                 typeof p === "string"
+                   ? p
+                   : (p && (p.url || p.dataUrl || p.src || "")) || "";
+               if (!src) return "";
+               const memo = typeof p === "object" && p ? p.memo || "" : "";
+               return `
+                 <div class="w-40 shrink-0 rounded-2xl bg-white border border-cream-200 p-1.5 space-y-1">
+                   <img src="${escFn(src)}" alt="写真${
+                 i + 1
+               }" class="w-full h-32 rounded-xl object-contain bg-cream-50 block" />
+                   ${
+                     memo
+                       ? `<div class="text-[10.5px] text-cream-800 break-words whitespace-pre-wrap">📝 ${linkifySharedBlue(
+                           memo
+                         )}</div>`
+                       : ""
+                   }
+                 </div>`;
+             })
+             .join("")}
+         </div>`
+              : "";
+
+          const moneyHtml =
+            it.money && Number(it.money.total) > 0
+              ? `<div class="p-2.5 rounded-2xl bg-pastel-butter/70 border border-amber-200 text-xs font-bold text-pastel-butterText">
+           💰 ${it.money.type === "income" ? "収入" : "支出"} ${
+                  window.formatYen
+                    ? window.formatYen(it.money.total)
+                    : it.money.total + "円"
+                }
+           ${it.money.category ? `（${escFn(it.money.category)}）` : ""}
+         </div>`
+              : "";
+
+          modalRoot.innerHTML = `
+    <div class="bg-cream-50 w-full max-w-[420px] max-h-[88dvh] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl flex flex-col gap-3 overflow-y-auto cell-scroll">
+      <div class="flex items-center justify-between border-b border-cream-200 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${renderAvatarHtml(it.authorName, it.authorAvatar, 32)}
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-cream-800 truncate">${escFn(
+              it.authorName || "メンバー"
+            )}</div>
+            <div class="text-[10.5px] text-cream-500">${kindBadge}・${escFn(
+            it.date || ""
+          )} ${escFn(it.time || "")}</div>
+          </div>
+        </div>
+        <button id="sd-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold shrink-0">✕</button>
+      </div>
+
+      <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-2">
+        <div class="text-sm font-extrabold text-cream-800 break-words whitespace-pre-wrap">${linkifySharedBlue(
+          it.title || "共有記録"
+        )}</div>
+        ${
+          locList.length > 0
+            ? `<div class="flex flex-wrap gap-1.5">
+                 ${locList
+                   .map(
+                     (loc) =>
+                       `<button type="button" data-open-loc="${escFn(
+                         loc
+                       )}" class="px-2 py-0.5 rounded-lg bg-cream-100 border border-cream-300 text-[10.5px] font-bold text-[#A87544] underline">📍${escFn(
+                         loc
+                       )}</button>`
+                   )
+                   .join("")}
+               </div>`
+            : ""
+        }
+        ${memos
+          .map(
+            (m) =>
+              `<div class="text-xs text-cream-700 bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/80 break-words whitespace-pre-wrap">📝 ${linkifySharedBlue(
+                m
+              )}</div>`
+          )
+          .join("")}
+        ${moneyHtml}
+        ${photosHtml}
+        ${renderSharedPhotoBreakdownHtml(photos)}
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="sd-edit" type="button" class="py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold">✏️ 編集・削除</button>
+        <button id="sd-import" type="button" class="py-2.5 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold">📥 大元へ取込</button>
+      </div>
+    </div>
+  `;
+
+          modalRoot.classList.remove("hidden");
+          modalRoot.classList.add("flex");
+          modalRoot.onclick = (e) => {
+            if (e.target === modalRoot) window.closeModal?.();
+          };
+          document.getElementById("sd-close").onclick = () =>
+            window.closeModal?.();
+          document.getElementById("sd-edit").onclick = () => {
+            openSharedItemEditModal(gid, it.id);
+          };
+          document.getElementById("sd-import").onclick = () => {
+            window.closeModal?.();
+            importItemToMainApp(it);
+          };
+          modalRoot.querySelectorAll("[data-open-loc]").forEach((btn) => {
+            btn.onclick = (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              enterSharedSnapshotMode(gData);
+              if (typeof openLocationHistoryModal === "function") {
+                openLocationHistoryModal(btn.dataset.openLoc);
+              }
+            };
+          });
+        }
+
         function renderItemsList(items, gData) {
           if (!Array.isArray(items) || items.length === 0) {
             return `<div class="text-xs text-cream-400 p-3 bg-white rounded-2xl border border-cream-200">共有された記録はまだありません</div>`;
@@ -47531,12 +47579,15 @@
                   : "";
 
               return `
-                          <div data-sh-card-id="${escFn(
-                            it.id
-                          )}" class="bg-white rounded-2xl p-3 border-2 ${
+              <div data-sh-card-id="${escFn(it.id)}" data-sh-card-open="${escFn(
+                it.id
+              )}" class="bg-white rounded-2xl p-3 border-2 ${
                 it.pinned ? "border-[#D6A63A]" : "border-cream-200"
-              } space-y-2">
-                            <div class="flex items-center justify-between gap-2">
+              } space-y-2 cursor-pointer active:scale-[0.99] transition">
+
+
+
+<div class="flex items-center justify-between gap-2">
                               <div class="flex items-center gap-2 min-w-0">
                                 <button type="button" data-sh-open-member="${escFn(
                                   it.authorId || ""
@@ -48561,7 +48612,42 @@
                     "[data-sh-item-edit], [data-sh-item-del], [data-sh-react], [data-sh-thread-toggle], [data-sh-pin], [data-sh-board], [data-sh-import], [data-sh-joint], [data-sh-cmt-btn], [data-sh-reply-btn]"
                   );
 
-                  if (!actionBtn) return;
+                  if (!actionBtn) {
+                    const cardOpen = el.closest("[data-sh-card-open]");
+                    const gidNow = sharedState.activeGroupId;
+                    const gDataNow = gidNow ? ensureGroupCache(gidNow) : null;
+                    if (
+                      cardOpen &&
+                      !el.closest(
+                        "button, a, input, textarea, select, [data-open-loc]"
+                      ) &&
+                      gidNow &&
+                      gDataNow
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (typeof e.stopImmediatePropagation === "function") {
+                        e.stopImmediatePropagation();
+                      }
+                      const targetId = cardOpen.dataset.shCardOpen;
+                      const hit = (gDataNow.items || []).find(
+                        (x) => x && x.id === targetId
+                      );
+                      if (
+                        typeof openAnalyticsRecordDetailModal === "function"
+                      ) {
+                        enterSharedSnapshotMode(gDataNow);
+                        openAnalyticsRecordDetailModal(
+                          hit?.kind || "activity",
+                          targetId,
+                          hit?.date || ""
+                        );
+                      } else {
+                        openSharedItemDetailModal(gidNow, targetId);
+                      }
+                    }
+                    return;
+                  }
 
                   e.preventDefault();
                   e.stopPropagation();
