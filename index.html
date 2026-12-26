@@ -8369,9 +8369,10 @@
             return;
           }
           // 写真タブ内の専用カレンダー（1ヶ月カレンダー）＆ 3ヶ月・1ヶ月タブの写真は拡大しない
+          // タイムラインカード内の写真もタップで記録詳細を開くため拡大をスキップ
           if (
             img.closest(
-              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap"
+              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open]"
             )
           ) {
             return;
@@ -20616,7 +20617,18 @@
           .map((ent, idx) => {
             const parts = [];
             if (Array.isArray(ent.locations) && ent.locations.length > 0) {
-              parts.push(`📍${ent.locations.join("・")}`);
+              const locBtns = ent.locations
+                .filter(Boolean)
+                .map(
+                  (loc) =>
+                    `<button type="button" data-open-loc="${esc(
+                      loc
+                    )}" class="underline decoration-dotted font-bold text-[#A87544] cursor-pointer">📍${esc(
+                      loc
+                    )}</button>`
+                )
+                .join("・");
+              if (locBtns) parts.push(locBtns);
             }
             if (ent.moneyEnabled && Number(ent.total) > 0) {
               const yen =
@@ -20632,18 +20644,20 @@
                       .join(" / ")}）`
                   : "";
               parts.push(
-                `💰${
-                  ent.moneyType === "income" ? "収入" : "支出"
-                } ${yen}${itemsTxt}`
+                esc(
+                  `💰${
+                    ent.moneyType === "income" ? "収入" : "支出"
+                  } ${yen}${itemsTxt}`
+                )
               );
             }
             if (ent.memo) {
-              parts.push(`📝${ent.memo}`);
+              parts.push(`📝${linkifyTextHtml(ent.memo)}`);
             }
             if (parts.length === 0) return "";
             return `<div class="text-[10.5px] text-cream-700 bg-cream-50 rounded-xl px-2.5 py-1 border border-cream-200/80 break-words whitespace-pre-wrap"><span class="font-bold text-cream-800">写真${
               idx + 1
-            }:</span> ${linkifyTextHtml(parts.join(" / "))}</div>`;
+            }:</span> ${parts.join(" / ")}</div>`;
           })
           .filter(Boolean);
 
@@ -43430,34 +43444,49 @@
               const m = isObj ? p.money || p.photoMoney || null : null;
               const total = Number(m?.total ?? m?.amount ?? 0) || 0;
               const parts = [];
-              if (locs.length) parts.push(`📍${locs.join("・")}`);
+              if (locs.length) {
+                const locBtns = locs
+                  .map(
+                    (loc) =>
+                      `<button type="button" data-open-loc="${escFn(
+                        loc
+                      )}" class="underline decoration-dotted font-bold text-[#A87544] cursor-pointer">📍${escFn(
+                        loc
+                      )}</button>`
+                  )
+                  .join("・");
+                parts.push(locBtns);
+              }
               if (total > 0) {
                 const yen = window.formatYen
                   ? window.formatYen(total)
                   : `${total}円`;
-                parts.push(`💰${m?.type === "income" ? "+" : "-"}${yen}`);
+                parts.push(
+                  escFn(`💰${m?.type === "income" ? "+" : "-"}${yen}`)
+                );
               }
-              if (memo) parts.push(`📝${memo}`);
+              if (memo) parts.push(`📝${linkifySharedBlue(memo)}`);
               if (parts.length === 0) return "";
               return `<div class="text-[10.5px] text-cream-800 bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/80 break-words whitespace-pre-wrap"><span class="font-bold text-[#A87544]">写真${
                 i + 1
-              }:</span> ${linkifySharedBlue(parts.join(" / "))}</div>`;
+              }:</span> ${parts.join(" / ")}</div>`;
             })
             .filter(Boolean);
           if (rows.length === 0) return "";
           return `<div class="space-y-1 pt-1">${rows.join("")}</div>`;
         }
 
-        function renderSharedJumpButtonsHtml(dateStr) {
+        function renderSharedJumpButtonsHtml(dateStr, itemId = "") {
           const d = escFn(
             dateStr || (typeof getTodayStr === "function" ? getTodayStr() : "")
           );
+          const idAttr = itemId ? ` data-sh-jump-item="${escFn(itemId)}"` : "";
           return `
                             <div class="flex flex-wrap gap-1 pt-1">
-                              <button type="button" data-sh-jump-sub="calendar" data-sh-jump-date="${d}" class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">📅カレンダー</button>
-                              <button type="button" data-sh-jump-sub="timetable" data-sh-jump-date="${d}" class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">⏰時間割</button>
-                              <button type="button" data-sh-jump-sub="todo" data-sh-jump-date="${d}" class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">☑️ToDo</button>
-                              <button type="button" data-sh-jump-sub="analytics" data-sh-jump-date="${d}" class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">📊記録集計</button>
+                              <button type="button" data-sh-jump-sub="calendar" data-sh-jump-date="${d}"${idAttr} class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">📅カレンダー</button>
+                              <button type="button" data-sh-jump-sub="timetable" data-sh-jump-date="${d}"${idAttr} class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">⏰時間割</button>
+                              <button type="button" data-sh-jump-sub="todo" data-sh-jump-date="${d}"${idAttr} class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">☑️ToDo</button>
+                              <button type="button" data-sh-jump-sub="analytics" data-sh-jump-date="${d}"${idAttr} class="px-2 py-0.5 rounded-lg bg-cream-100 text-[10px] font-bold">📊記録集計</button>
                             </div>
                           `;
         }
@@ -43738,8 +43767,9 @@
                 return Number.isFinite(val) ? val : 0;
               }
               if (typeof val === "string") {
-                return val.startsWith("data:") ? "" : val;
+                return val;
               }
+
               if (typeof val === "boolean") return val;
               if (Array.isArray(val)) {
                 return val
@@ -45199,13 +45229,8 @@
               (String(itemId).startsWith("sh_") ? String(itemId).slice(3) : "");
 
             gData.items = (gData.items || []).filter((x) => x.id !== itemId);
-            pushNotice(
-              gData,
-              `${sharedState.profile.name}さんが「${
-                removed.title || "記録"
-              }」を削除しました`
-            );
             saveLocalSharedState();
+
             await pushGroupToFirestore(gid);
 
             window.closeModal?.();
@@ -45305,11 +45330,8 @@
                     String(bp?.sourceItemId || "") !== `sh_${deletedId}` &&
                     String(bp?.sourceItemId || "") !== String(deletedId)
                 );
-                pushNotice(
-                  gData,
-                  `${sharedState.profile.name}さんが「${titleHint}」を削除しました`
-                );
                 saveLocalSharedState();
+
                 await pushGroupToFirestore(ref.groupId);
               }
               if (sharedSnapshotActive && sharedState.activeGroupId) {
@@ -45586,10 +45608,8 @@
 
               location: locText,
               locations: locArr,
-              memos: [
-                `👤共有者：${it.authorName || "メンバー"}`,
-                ...(Array.isArray(it.memos) ? it.memos : []),
-              ],
+              memos: Array.isArray(it.memos) ? it.memos : [],
+
               photos: normPhotos,
               color: it.pinned ? "butter" : "sky",
               showInOverview: true,
@@ -46884,8 +46904,12 @@
                                         return `
                                           <div data-sh-card-id="${escFn(
                                             socialTarget.id
-                                          )}" class="p-3 rounded-2xl bg-white border-2 border-[#C99464]/50 space-y-2">
-                                            <div class="flex items-center justify-between gap-2">
+                                          )}" data-sh-card-open="${escFn(
+                                          socialTarget.id
+                                        )}" class="p-3 rounded-2xl bg-white border-2 border-[#C99464]/50 space-y-2 cursor-pointer active:scale-[0.99] transition">
+                                          
+                                          
+                                          <div class="flex items-center justify-between gap-2">
                                               <div class="flex items-center gap-2 min-w-0">
                                                 ${renderAvatarHtml(
                                                   bp.authorName,
@@ -46975,8 +46999,10 @@
 
                                             <div class="flex items-center justify-between gap-1.5 pt-1">
                                               ${renderSharedJumpButtonsHtml(
-                                                dateDisp
+                                                dateDisp,
+                                                socialTarget.id
                                               )}
+                                              
                                               <div class="flex items-center gap-1 shrink-0">
                                                 <button type="button" data-sh-bpost-edit="${escFn(
                                                   bp.id
@@ -47398,32 +47424,54 @@
             : [];
 
           const photosHtml =
-            photos.length > 0
-              ? `<div class="flex gap-2 overflow-x-auto no-scrollbar pb-1" style="touch-action: pan-x pan-y;">
-           ${photos
-             .map((p, i) => {
-               const src =
-                 typeof p === "string"
-                   ? p
-                   : (p && (p.url || p.dataUrl || p.src || "")) || "";
-               if (!src) return "";
-               const memo = typeof p === "object" && p ? p.memo || "" : "";
-               return `
-                 <div class="w-40 shrink-0 rounded-2xl bg-white border border-cream-200 p-1.5 space-y-1">
-                   <img src="${escFn(src)}" alt="写真${
-                 i + 1
-               }" class="w-full h-32 rounded-xl object-contain bg-cream-50 block" />
-                   ${
-                     memo
-                       ? `<div class="text-[10.5px] text-cream-800 break-words whitespace-pre-wrap">📝 ${linkifySharedBlue(
-                           memo
-                         )}</div>`
-                       : ""
-                   }
-                 </div>`;
-             })
-             .join("")}
-         </div>`
+            photos.length > 0 &&
+            typeof renderPagedPhotoCarouselHtml === "function"
+              ? renderPagedPhotoCarouselHtml(
+                  photos
+                    .map((p, i) => {
+                      const src =
+                        typeof p === "string"
+                          ? p
+                          : (p && (p.url || p.dataUrl || p.src || "")) || "";
+                      if (!src) return null;
+                      const isObj = p && typeof p === "object";
+                      const pMemo = isObj
+                        ? String(p.memo || p.caption || p.text || "").trim()
+                        : "";
+                      const pLocs = isObj
+                        ? Array.isArray(p.locations)
+                          ? p.locations.filter(Boolean)
+                          : p.location
+                          ? [String(p.location).trim()]
+                          : []
+                        : [];
+                      const pMoney = isObj
+                        ? p.money || p.photoMoney || null
+                        : null;
+                      const pMoneyTotal =
+                        Number(pMoney?.total ?? pMoney?.amount ?? 0) || 0;
+                      const pMoneyHtml =
+                        pMoneyTotal > 0
+                          ? `<div class="text-[10.5px] font-bold text-pastel-peachText">💰 ${
+                              pMoney?.type === "income" ? "収入" : "支出"
+                            } ${
+                              window.formatYen
+                                ? window.formatYen(pMoneyTotal)
+                                : pMoneyTotal + "円"
+                            }</div>`
+                          : "";
+                      return {
+                        src,
+                        title: `写真${i + 1}`,
+                        catLabel: kindBadge,
+                        locations: pLocs,
+                        moneyHtml: pMoneyHtml,
+                        texts: pMemo ? [pMemo] : [],
+                      };
+                    })
+                    .filter(Boolean),
+                  it.title || "共有記録"
+                )
               : "";
 
           const moneyHtml =
@@ -47757,7 +47805,11 @@
                                 : ""
                             }
                             <div class="flex items-center justify-between gap-1.5 pt-1">
-                              ${renderSharedJumpButtonsHtml(it.date || "")}
+                              ${renderSharedJumpButtonsHtml(
+                                it.date || "",
+                                it.id
+                              )}
+                              
                               <div class="flex items-center gap-1 shrink-0">
                                 <button type="button" data-sh-item-edit="${escFn(
                                   it.id
@@ -48452,11 +48504,33 @@
               e.stopPropagation();
               const nextSub = btn.dataset.shJumpSub || "calendar";
               const nextDate = btn.dataset.shJumpDate || "";
+              const targetItemId = btn.dataset.shJumpItem || "";
+              const appSt = getAppState();
+
               sharedState.subTab = nextSub;
               sharedState.memberFilterId = "all";
+              sharedState.highlightItemId = targetItemId;
+
               if (nextDate) {
                 sharedState.focusDate = nextDate;
+                if (appSt) {
+                  if (nextSub === "timetable" && appSt.timetableView) {
+                    appSt.timetableView.mode = "day";
+                    appSt.timetableView.date = nextDate;
+                  } else if (nextSub === "todo" && appSt.todoView) {
+                    appSt.todoView.mode = "date";
+                    appSt.todoView.date = nextDate;
+                    appSt.todoView.dateShowAll = false;
+                    appSt.todoView.dateShowNoDate = false;
+                  } else if (nextSub === "analytics" && appSt.analytics) {
+                    appSt.analytics.tab = "all";
+                    appSt.analytics.period = "day";
+                    appSt.analytics.baseDate = nextDate;
+                    appSt.analytics.selectedDate = nextDate;
+                  }
+                }
               }
+
               if (nextSub === "calendar" && nextDate) {
                 sharedState.calTab = "day1";
               }
@@ -48705,7 +48779,7 @@
                     if (
                       cardOpen &&
                       !el.closest(
-                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del]"
+                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
                       ) &&
                       gidNow &&
                       gDataNow
@@ -48770,13 +48844,8 @@
                         gData.items = (gData.items || []).filter(
                           (x) => x.id !== targetId
                         );
-                        pushNotice(
-                          gData,
-                          `${sharedState.profile.name}さんが「${
-                            it.title || "記録"
-                          }」を削除しました`
-                        );
                         syncNow();
+
                         toastFn("共有側から削除しました🗑️");
                       }
                     );
