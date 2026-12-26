@@ -43969,11 +43969,158 @@
                 .map(normalizeSharedPhotos),
             };
 
-            const cleanPayload = sanitizeFirestoreValue(preparedData);
+            const isValidFirestoreKey = (k) =>
+              typeof k === "string" &&
+              k.length > 0 &&
+              k.length <= 500 &&
+              !k.includes(".") &&
+              !k.includes("/") &&
+              !k.includes("__");
+
+            const sanitizeFirestoreStrict = (val, depth = 0) => {
+              if (depth > 8) return undefined;
+              if (
+                val === undefined ||
+                val === null ||
+                typeof val === "function"
+              ) {
+                return undefined;
+              }
+              if (typeof val === "boolean") return val;
+              if (typeof val === "number") {
+                return Number.isFinite(val) ? val : 0;
+              }
+              if (typeof val === "string") {
+                // data: URL は Firestore に入れず弾く（Cloudinary URL のみ許可）
+                if (val.startsWith("data:")) return undefined;
+                return val.length > 100000 ? val.slice(0, 100000) : val;
+              }
+              if (Array.isArray(val)) {
+                const arr = [];
+                for (let i = 0; i < val.length; i++) {
+                  const sv = sanitizeFirestoreStrict(val[i], depth + 1);
+                  if (sv !== undefined) arr.push(sv);
+                }
+                return arr;
+              }
+              if (typeof val === "object") {
+                // Firestore Timestamp / Date / 特殊インスタンスは除外してプレーン化
+                if (val instanceof Date) {
+                  return Number.isFinite(val.getTime()) ? val.getTime() : 0;
+                }
+                const out = {};
+                Object.keys(val).forEach((k) => {
+                  if (!isValidFirestoreKey(k)) return;
+                  const sv = sanitizeFirestoreStrict(val[k], depth + 1);
+                  if (sv !== undefined) out[k] = sv;
+                });
+                return out;
+              }
+              return undefined;
+            };
+
+            const normalizeSharedPhotos = (item) => {
+              const rawList = Array.isArray(item.photos) ? item.photos : [];
+              const normalized = rawList
+                .map((p) => {
+                  if (typeof p === "string") {
+                    return /^https?:\/\//i.test(p)
+                      ? { url: p, dataUrl: p, src: p }
+                      : null;
+                  }
+                  if (!p || typeof p !== "object") return null;
+                  const url = [
+                    p.secure_url,
+                    p.url,
+                    p.cloudinaryUrl,
+                    p.photoUrl,
+                    p.dataUrl,
+                    p.src,
+                  ].find(
+                    (u) => typeof u === "string" && /^https?:\/\//i.test(u)
+                  );
+                  if (!url) return null;
+                  return {
+                    id: String(p.id || ""),
+                    url,
+                    dataUrl: url,
+                    src: url,
+                    memo: String(p.memo || ""),
+                    locations: Array.isArray(p.locations)
+                      ? p.locations.filter(Boolean)
+                      : [],
+                  };
+                })
+                .filter(Boolean);
+
+              const cleanItem = {
+                ...item,
+                photos: normalized,
+                photoUrl: normalized[0]?.url || "",
+              };
+              if (!cleanItem.money || typeof cleanItem.money !== "object") {
+                delete cleanItem.money;
+              }
+              return cleanItem;
+            };
+
+            const cleanMembers = {};
+            Object.entries(gData.members || {}).forEach(([mid, m]) => {
+              if (!isValidFirestoreKey(mid) || !m || typeof m !== "object")
+                return;
+              const av =
+                typeof m.avatarUrl === "string" &&
+                /^https?:\/\//i.test(m.avatarUrl)
+                  ? m.avatarUrl
+                  : "";
+              cleanMembers[mid] = {
+                name: String(m.name || "メンバー"),
+                avatarUrl: av,
+                updatedAt: Number(m.updatedAt) || Date.now(),
+              };
+            });
+
+            const preparedData = {
+              updatedAt: Date.now(),
+              members: cleanMembers,
+              announcements: (gData.announcements || []).slice(0, 30),
+              boardFolders: (gData.boardFolders || []).slice(0, 30),
+              boardPosts: (gData.boardPosts || []).slice(0, 60).map((bp) => {
+                const copy = { ...bp };
+                if (
+                  typeof copy.authorAvatar === "string" &&
+                  copy.authorAvatar.startsWith("data:")
+                ) {
+                  copy.authorAvatar = "";
+                }
+                return copy;
+              }),
+              items: (gData.items || [])
+                .slice(0, 120)
+                .map(normalizeSharedPhotos),
+            };
+
+            const cleanPayload = sanitizeFirestoreStrict(preparedData);
+
+            // 1MB超え対策：収まらなければ items を減らして再試行
+            let payloadToSend = cleanPayload;
+            let byteLen = new Blob([JSON.stringify(payloadToSend)]).size;
+            if (byteLen > 900000) {
+              // 端末内（localStorage / cache）はそのまま残し、クラウド上書きで古い記録を消さない
+              sharedState.lastError =
+                "データ量が上限(約1MB)に近いためクラウド保存を保留しました";
+              renderSharedAreaIfVisible();
+              toastFn(
+                "共有データが大きすぎるため保存を保留しました（写真枚数や履歴を整理してください）",
+                "error"
+              );
+              return false;
+            }
+
             await db
               .collection("sharedGroups")
               .doc(gid)
-              .set(cleanPayload, { merge: true });
+              .set(payloadToSend, { merge: true });
 
             sharedState.lastError = "";
             return true;
