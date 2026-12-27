@@ -1921,7 +1921,28 @@
         scroll-snap-align: none !important;
       }
 
+      /* タイムライン・掲示板・記録集計の横長写真を上下中央に揃える */
+      #cream-shared-space-root .overflow-x-auto,
+      [data-sh-card-id] .overflow-x-auto,
+      [data-sh-photo-carousel="1"],
+      [data-an-results] [data-sh-photo-carousel="1"] {
+        align-items: center !important;
+      }
+      #cream-shared-space-root .overflow-x-auto > div,
+      [data-sh-card-id] .overflow-x-auto > div,
+      [data-sh-photo-carousel="1"] > div,
+      [data-an-results] [data-sh-photo-carousel="1"] > div {
+        margin-top: auto !important;
+        margin-bottom: auto !important;
+      }
+      #cream-shared-space-root img,
+      [data-sh-card-id] img,
+      [data-an-results] [data-sh-photo-carousel="1"] img {
+        object-fit: contain;
+      }
+
       /* 共有タブ・写真カード・記録集計内のURLを青色でくっきり表示 */
+
       #cream-shared-space-root a[href],
       [data-sh-card-id] a[href],
       [data-photo-meta-card] a[href],
@@ -8603,7 +8624,7 @@
           // タイムラインカード内の写真もタップで記録詳細を開くため拡大をスキップ
           if (
             img.closest(
-              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open]"
+              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open], #cream-shared-space-root"
             )
           ) {
             return;
@@ -21649,8 +21670,10 @@ ${
           .join("");
 
         return `
-                                                  <div data-sh-photo-carousel="1" style="touch-action: pan-x pan-y; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;" class="flex items-stretch gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth overscroll-x-contain no-scrollbar pt-1 pb-1">
-                                                    ${pagesHtml}
+        <div data-sh-photo-carousel="1" style="touch-action: pan-x pan-y; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;" class="flex items-center gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth overscroll-x-contain no-scrollbar pt-1 pb-1">
+          
+          
+          ${pagesHtml}
                                                   </div>
                                                 `;
       }
@@ -47751,113 +47774,117 @@ ${
 
                                                     const photoCardsHtml =
                                                       photos.length > 0
-                                                        ? `<div class="flex gap-2 overflow-x-auto no-scrollbar pt-1 pb-1" style="touch-action: pan-x pan-y;">
-                                                            ${photos
-                                                              .map((p, i) => {
-                                                                const src =
-                                                                  typeof p ===
-                                                                  "string"
-                                                                    ? p
-                                                                    : (p &&
-                                                                        (p.url ||
-                                                                          p.dataUrl ||
-                                                                          p.src ||
-                                                                          "")) ||
-                                                                      "";
-                                                                if (!src)
-                                                                  return "";
-                                                                const isObj =
-                                                                  p &&
-                                                                  typeof p ===
-                                                                    "object";
-                                                                const pMemo =
-                                                                  isObj
-                                                                    ? String(
-                                                                        p.memo ||
-                                                                          p.caption ||
-                                                                          p.text ||
-                                                                          ""
-                                                                      ).trim()
-                                                                    : "";
-                                                                const pLocList =
-                                                                  isObj
-                                                                    ? Array.isArray(
-                                                                        p.locations
+                                                        ? `
+                                                        
+                                                        
+                                                        
+                                                        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 pb-1" style="touch-action: pan-x pan-y;">
+                                                          
+                                                          
+                                                          ${photos
+                                                            .map((p, i) => {
+                                                              const src =
+                                                                typeof p ===
+                                                                "string"
+                                                                  ? p
+                                                                  : (p &&
+                                                                      (p.url ||
+                                                                        p.dataUrl ||
+                                                                        p.src ||
+                                                                        "")) ||
+                                                                    "";
+                                                              if (!src)
+                                                                return "";
+                                                              const isObj =
+                                                                p &&
+                                                                typeof p ===
+                                                                  "object";
+                                                              const pMemo =
+                                                                isObj
+                                                                  ? String(
+                                                                      p.memo ||
+                                                                        p.caption ||
+                                                                        p.text ||
+                                                                        ""
+                                                                    ).trim()
+                                                                  : "";
+                                                              const pLocList =
+                                                                isObj
+                                                                  ? Array.isArray(
+                                                                      p.locations
+                                                                    )
+                                                                    ? p.locations.filter(
+                                                                        Boolean
                                                                       )
-                                                                      ? p.locations.filter(
-                                                                          Boolean
-                                                                        )
-                                                                      : p.location
-                                                                      ? [
-                                                                          String(
-                                                                            p.location
-                                                                          ).trim(),
-                                                                        ]
-                                                                      : []
-                                                                    : [];
-                                                                const pMoney =
-                                                                  isObj
-                                                                    ? p.money ||
-                                                                      p.photoMoney ||
-                                                                      null
-                                                                    : null;
-                                                                const pMoneyTotal =
-                                                                  Number(
-                                                                    pMoney?.total ??
-                                                                      pMoney?.amount ??
-                                                                      0
-                                                                  ) || 0;
-                                                                const pMoneyType =
-                                                                  pMoney?.type ||
-                                                                  "expense";
-                                                                const pMoneyItemsText =
-                                                                  Array.isArray(
-                                                                    pMoney?.items
-                                                                  )
-                                                                    ? pMoney.items
-                                                                        .filter(
-                                                                          (
-                                                                            entry
-                                                                          ) =>
-                                                                            entry &&
-                                                                            (entry.name ||
-                                                                              Number(
-                                                                                entry.amount
-                                                                              ) >
-                                                                                0)
-                                                                        )
-                                                                        .map(
-                                                                          (
-                                                                            entry
-                                                                          ) =>
-                                                                            entry.name
-                                                                              ? `${
-                                                                                  entry.name
-                                                                                }:${
-                                                                                  Number(
-                                                                                    entry.amount
-                                                                                  ) ||
-                                                                                  0
-                                                                                }`
-                                                                              : `${
-                                                                                  Number(
-                                                                                    entry.amount
-                                                                                  ) ||
-                                                                                  0
-                                                                                }`
-                                                                        )
-                                                                        .join(
-                                                                          "/"
-                                                                        )
-                                                                    : "";
-                                                                return `
+                                                                    : p.location
+                                                                    ? [
+                                                                        String(
+                                                                          p.location
+                                                                        ).trim(),
+                                                                      ]
+                                                                    : []
+                                                                  : [];
+                                                              const pMoney =
+                                                                isObj
+                                                                  ? p.money ||
+                                                                    p.photoMoney ||
+                                                                    null
+                                                                  : null;
+                                                              const pMoneyTotal =
+                                                                Number(
+                                                                  pMoney?.total ??
+                                                                    pMoney?.amount ??
+                                                                    0
+                                                                ) || 0;
+                                                              const pMoneyType =
+                                                                pMoney?.type ||
+                                                                "expense";
+                                                              const pMoneyItemsText =
+                                                                Array.isArray(
+                                                                  pMoney?.items
+                                                                )
+                                                                  ? pMoney.items
+                                                                      .filter(
+                                                                        (
+                                                                          entry
+                                                                        ) =>
+                                                                          entry &&
+                                                                          (entry.name ||
+                                                                            Number(
+                                                                              entry.amount
+                                                                            ) >
+                                                                              0)
+                                                                      )
+                                                                      .map(
+                                                                        (
+                                                                          entry
+                                                                        ) =>
+                                                                          entry.name
+                                                                            ? `${
+                                                                                entry.name
+                                                                              }:${
+                                                                                Number(
+                                                                                  entry.amount
+                                                                                ) ||
+                                                                                0
+                                                                              }`
+                                                                            : `${
+                                                                                Number(
+                                                                                  entry.amount
+                                                                                ) ||
+                                                                                0
+                                                                              }`
+                                                                      )
+                                                                      .join("/")
+                                                                  : "";
+                                                              return `
                                                                   <div class="w-28 shrink-0 rounded-xl bg-cream-50 border border-cream-200 p-1 space-y-1">
                                                                     <div class="text-[8.5px] font-bold text-[#A87544] flex justify-between">
                                                                       <span>#${
                                                                         i + 1
                                                                       }/${
-                                                                  photos.length
-                                                                }</span>
+                                                                photos.length
+                                                              }</span>
                                                                       ${
                                                                         pMoneyTotal >
                                                                         0
@@ -47881,8 +47908,8 @@ ${
                                                                       <img src="${escFn(
                                                                         src
                                                                       )}" alt="掲示板写真${
-                                                                  i + 1
-                                                                }" class="max-h-20 max-w-full w-auto h-auto object-contain block" />
+                                                                i + 1
+                                                              }" class="max-h-20 max-w-full w-auto h-auto object-contain block" />
                                                                     </div>
                                                                     ${
                                                                       pLocList.length >
@@ -47923,8 +47950,8 @@ ${
 
 
                                                                     </div>`;
-                                                              })
-                                                              .join("")}
+                                                            })
+                                                            .join("")}
                                                           </div>`
                                                         : "";
 
@@ -48674,6 +48701,38 @@ ${photoCardsHtml}
               }
             };
           });
+
+          if (typeof openPhotoLightboxModal === "function") {
+            const imgs = Array.from(modalRoot.querySelectorAll("img"));
+            const gallery = imgs
+              .map((im) => ({
+                src: im.currentSrc || im.getAttribute("src") || "",
+                name: im.getAttribute("alt") || it.title || "写真",
+                date: it.date || "",
+              }))
+              .filter((x) => x.src);
+
+            imgs.forEach((im) => {
+              im.style.cursor = "zoom-in";
+              im.addEventListener(
+                "click",
+                (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (typeof e.stopImmediatePropagation === "function") {
+                    e.stopImmediatePropagation();
+                  }
+                  const src = im.currentSrc || im.getAttribute("src") || "";
+                  const startIdx = Math.max(
+                    0,
+                    gallery.findIndex((x) => x.src === src)
+                  );
+                  openPhotoLightboxModal(gallery, startIdx);
+                },
+                true
+              );
+            });
+          }
         }
 
         function renderItemsList(items, gData) {
@@ -48693,89 +48752,59 @@ ${photoCardsHtml}
               const photos = Array.isArray(it.photos) ? it.photos : [];
               const photoCardsHtml =
                 photos.length > 0
-                  ? `<div class="flex gap-2 overflow-x-auto no-scrollbar pt-1 pb-1" style="touch-action: pan-x pan-y;">
-                                            ${photos
-                                              .map((p, i) => {
-                                                const src =
-                                                  typeof p === "string"
-                                                    ? p
-                                                    : (p &&
-                                                        (p.url ||
-                                                          p.dataUrl ||
-                                                          p.src ||
-                                                          "")) ||
-                                                      "";
-                                                if (!src) return "";
-                                                const isObj =
-                                                  p && typeof p === "object";
-                                                const pMemo = isObj
-                                                  ? String(
-                                                      p.memo ||
-                                                        p.caption ||
-                                                        p.text ||
-                                                        ""
-                                                    ).trim()
-                                                  : "";
-                                                const pLocList = isObj
-                                                  ? Array.isArray(p.locations)
-                                                    ? p.locations.filter(
-                                                        Boolean
-                                                      )
-                                                    : p.location
-                                                    ? [
-                                                        String(
-                                                          p.location
-                                                        ).trim(),
-                                                      ]
-                                                    : []
-                                                  : [];
+                  ? `
+                  
+                  
+                  
+                  <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 pb-1" style="touch-action: pan-x pan-y;">
+                    
+                    
+                    ${photos
+                      .map((p, i) => {
+                        const src =
+                          typeof p === "string"
+                            ? p
+                            : (p && (p.url || p.dataUrl || p.src || "")) || "";
+                        if (!src) return "";
+                        const isObj = p && typeof p === "object";
+                        const pMemo = isObj
+                          ? String(p.memo || p.caption || p.text || "").trim()
+                          : "";
+                        const pLocList = isObj
+                          ? Array.isArray(p.locations)
+                            ? p.locations.filter(Boolean)
+                            : p.location
+                            ? [String(p.location).trim()]
+                            : []
+                          : [];
 
-                                                const pMoney = isObj
-                                                  ? p.money ||
-                                                    p.photoMoney ||
-                                                    null
-                                                  : null;
-                                                const pMoneyTotal =
-                                                  Number(
-                                                    pMoney?.total ??
-                                                      pMoney?.amount ??
-                                                      0
-                                                  ) || 0;
-                                                const pMoneyType =
-                                                  pMoney?.type || "expense";
-                                                const pMoneyItemsText =
-                                                  Array.isArray(pMoney?.items)
-                                                    ? pMoney.items
-                                                        .filter(
-                                                          (entry) =>
-                                                            entry &&
-                                                            (entry.name ||
-                                                              Number(
-                                                                entry.amount
-                                                              ) > 0)
-                                                        )
-                                                        .map((entry) =>
-                                                          entry.name
-                                                            ? `${entry.name}:${
-                                                                Number(
-                                                                  entry.amount
-                                                                ) || 0
-                                                              }`
-                                                            : `${
-                                                                Number(
-                                                                  entry.amount
-                                                                ) || 0
-                                                              }`
-                                                        )
-                                                        .join("/")
-                                                    : "";
+                        const pMoney = isObj
+                          ? p.money || p.photoMoney || null
+                          : null;
+                        const pMoneyTotal =
+                          Number(pMoney?.total ?? pMoney?.amount ?? 0) || 0;
+                        const pMoneyType = pMoney?.type || "expense";
+                        const pMoneyItemsText = Array.isArray(pMoney?.items)
+                          ? pMoney.items
+                              .filter(
+                                (entry) =>
+                                  entry &&
+                                  (entry.name || Number(entry.amount) > 0)
+                              )
+                              .map((entry) =>
+                                entry.name
+                                  ? `${entry.name}:${Number(entry.amount) || 0}`
+                                  : `${Number(entry.amount) || 0}`
+                              )
+                              .join("/")
+                          : "";
 
-                                                return `
+                        return `
                                                 <div class="w-28 shrink-0 rounded-xl bg-cream-50 border border-cream-200 p-1 space-y-1">
                                                   <div class="text-[8.5px] font-bold text-[#A87544] flex justify-between">
                                                     <span>#${i + 1}/${
-                                                  photos.length
-                                                }</span>
+                          photos.length
+                        }</span>
                                                     ${
                                                       pMoneyTotal > 0
                                                         ? `<span class="text-pastel-peachText">${
@@ -48798,8 +48827,8 @@ ${photoCardsHtml}
                                                     <img src="${escFn(
                                                       src
                                                     )}" alt="共有写真${
-                                                  i + 1
-                                                }" class="max-h-20 max-w-full w-auto h-auto object-contain block" />
+                          i + 1
+                        }" class="max-h-20 max-w-full w-auto h-auto object-contain block" />
                                                   </div>
                                                   ${
                                                     pLocList.length > 0
@@ -48842,8 +48871,8 @@ ${photoCardsHtml}
 
 
                                                 </div>`;
-                                              })
-                                              .join("")}
+                      })
+                      .join("")}
                                           </div>`
                   : "";
 
@@ -49841,11 +49870,15 @@ ${photoCardsHtml}
                     const cardOpen = el.closest("[data-sh-card-open]");
                     const gidNow = sharedState.activeGroupId;
                     const gDataNow = gidNow ? ensureGroupCache(gidNow) : null;
+                    const isImgInSharedCard = Boolean(
+                      cardOpen && el.closest("img")
+                    );
                     if (
                       cardOpen &&
-                      !el.closest(
-                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
-                      ) &&
+                      (isImgInSharedCard ||
+                        !el.closest(
+                          "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
+                        )) &&
                       gidNow &&
                       gDataNow
                     ) {
