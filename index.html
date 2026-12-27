@@ -43997,17 +43997,25 @@
             if (snap.exists) {
               const data = snap.data() || {};
               const cur = ensureGroupCache(gid);
+              const remoteItems = Array.isArray(data.items) ? data.items : null;
+              const nextItems =
+                remoteItems && remoteItems.length > 0
+                  ? remoteItems
+                  : Array.isArray(cur.items)
+                  ? cur.items
+                  : [];
               sharedState.cache[gid] = {
                 updatedAt: Number(data.updatedAt) || Date.now(),
                 members: { ...(cur.members || {}), ...(data.members || {}) },
-                items: Array.isArray(data.items) ? data.items : [],
+                items: nextItems,
                 announcements: Array.isArray(data.announcements)
                   ? data.announcements
-                  : [],
+                  : cur.announcements || [],
                 boardPosts: Array.isArray(data.boardPosts)
                   ? data.boardPosts
-                  : [],
+                  : cur.boardPosts || [],
               };
+
               saveLocalSharedState();
               if (notify && typeof window.showToast === "function") {
                 window.showToast("グループの様子を更新しました☁️");
@@ -44764,11 +44772,27 @@
               { targetItemId: sharedId, targetDate: payload.date || "" }
             );
 
+            if (!gid) {
+              return window.showToast?.(
+                "送り先グループを選んでください",
+                "error"
+              );
+            }
             sharedState.activeGroupId = gid;
-            await pushGroupToFirestore(gid);
+            saveLocalSharedState();
+            const pushedOk = await pushGroupToFirestore(gid);
             window.closeModal?.();
             renderSharedAreaIfVisible();
-            window.showToast?.("共有グループへ反映しました🔗");
+            if (pushedOk) {
+              window.showToast?.("共有グループへ反映しました🔗");
+            } else {
+              window.showToast?.(
+                sharedState.lastError ||
+                  "クラウド保存に失敗しました（端末キャッシュは保持）",
+                "error"
+              );
+            }
+
             if (typeof onDone === "function") onDone(gid);
           };
         }
@@ -45052,10 +45076,20 @@
                 gData,
                 `${sharedState.profile.name}さんが${count}件の記録をまとめて共有しました`
               );
-              await pushGroupToFirestore(gid);
+              sharedState.activeGroupId = gid;
+              saveLocalSharedState();
+              const pushedOk = await pushGroupToFirestore(gid);
               closeSafe();
               renderSharedAreaIfVisible();
-              toastFn(`${count}件を共有しました🔗`);
+              if (pushedOk) {
+                toastFn(`${count}件を共有しました🔗`);
+              } else {
+                toastFn(
+                  sharedState.lastError ||
+                    "クラウド保存に失敗しました（端末キャッシュは保持）",
+                  "error"
+                );
+              }
             };
           };
           draw();
