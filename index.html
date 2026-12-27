@@ -1941,6 +1941,24 @@
         object-fit: contain;
       }
 
+      /* 大元「記録集計」タブ内の横長写真も上下中央に配置 */
+      #main-content [data-an-results] .overflow-x-auto,
+      #main-content [data-an-results] .cal-photo-strip,
+      #main-content [data-an-results] [data-sh-photo-carousel="1"] {
+        display: flex !important;
+        align-items: center !important;
+      }
+      #main-content [data-an-results] .overflow-x-auto > div,
+      #main-content [data-an-results] .cal-photo-strip > div,
+      #main-content [data-an-results] [data-sh-photo-carousel="1"] > div {
+        margin-top: auto !important;
+        margin-bottom: auto !important;
+      }
+      #main-content [data-an-results] img {
+        align-self: center !important;
+        object-fit: contain !important;
+      }
+
       /* 共有タブ・写真カード・記録集計内のURLを青色でくっきり表示 */
 
       #cream-shared-space-root a[href],
@@ -48532,7 +48550,16 @@ ${photoCardsHtml}
         function openSharedItemDetailModal(groupId, itemId) {
           const gid = groupId || sharedState.activeGroupId;
           const gData = gid ? ensureGroupCache(gid) : null;
-          const it = (gData?.items || []).find((x) => x.id === itemId);
+          const targetIdStr = String(itemId || "");
+          const it =
+            (gData?.items || []).find(
+              (x) =>
+                x &&
+                (String(x.id) === targetIdStr ||
+                  String(x.sourceId) === targetIdStr ||
+                  String(x.id) === `sh_${targetIdStr}` ||
+                  `sh_${x.sourceId}` === targetIdStr)
+            ) || null;
           const modalRoot = document.getElementById("modal-root");
           if (!it || !modalRoot) return;
 
@@ -48722,12 +48749,30 @@ ${photoCardsHtml}
                   if (typeof e.stopImmediatePropagation === "function") {
                     e.stopImmediatePropagation();
                   }
-                  const src = im.currentSrc || im.getAttribute("src") || "";
+                  const src =
+                    im.currentSrc ||
+                    im.getAttribute("src") ||
+                    im.dataset?.src ||
+                    "";
+                  if (!src) return;
+                  const curGallery = Array.from(
+                    modalRoot.querySelectorAll("img")
+                  )
+                    .map((node) => ({
+                      src:
+                        node.currentSrc ||
+                        node.getAttribute("src") ||
+                        node.dataset?.src ||
+                        "",
+                      name: node.getAttribute("alt") || it.title || "写真",
+                      date: it.date || "",
+                    }))
+                    .filter((x) => x.src);
                   const startIdx = Math.max(
                     0,
-                    gallery.findIndex((x) => x.src === src)
+                    curGallery.findIndex((x) => x.src === src)
                   );
-                  openPhotoLightboxModal(gallery, startIdx);
+                  openPhotoLightboxModal(curGallery, startIdx);
                 },
                 true
               );
@@ -49889,7 +49934,9 @@ ${photoCardsHtml}
                       }
                       const targetId = cardOpen.dataset.shCardOpen;
                       openSharedItemDetailModal(gidNow, targetId);
+                      return;
                     }
+
                     return;
                   }
 
