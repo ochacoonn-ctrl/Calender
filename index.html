@@ -1926,7 +1926,8 @@
       [data-sh-card-id] a[href],
       [data-photo-meta-card] a[href],
       [data-an-results] a[href],
-      .cal-photo-strip a[href] {
+      .cal-photo-strip a[href],
+      #infinite-cal-wrap .cal-photo-list a[href] {
         color: #2b6cb0 !important;
         text-decoration: underline !important;
         font-weight: 700;
@@ -5370,10 +5371,57 @@
         return rawData;
       }
 
+      function purgeOrphanedPhotoAndMoneyLogs(d, deletedIdsSet) {
+        if (!d || typeof d !== "object") return d;
+        const aliveIds = new Set([
+          ...(d.schedules || []).map((x) => x && String(x.id || "")),
+          ...(d.todos || []).map((x) => x && String(x.id || "")),
+          ...(d.healthLogs || []).map((x) => x && String(x.id || "")),
+          ...(d.moneyLogs || [])
+            .filter((m) => m && !isPhotoLinkedMoneyLog(m) && !m.todoSourceKey)
+            .map((x) => String(x.id || "")),
+          ...(d.activityLogs || []).map((x) => x && String(x.id || "")),
+        ]);
+        const isDeadSource = (srcId) => {
+          const s = String(srcId || "").trim();
+          if (!s) return false;
+          if (deletedIdsSet && deletedIdsSet.has(s)) return true;
+          return !aliveIds.has(s);
+        };
+        if (Array.isArray(d.photoLogs)) {
+          d.photoLogs = d.photoLogs.filter((p) => {
+            if (!p) return false;
+            const pid = String(p.id || "");
+            if (deletedIdsSet && deletedIdsSet.has(pid)) return false;
+            const m = pid.match(/^(.*?)_(?:pl|pm)_\d+$/);
+            return !(m && isDeadSource(m[1]));
+          });
+        }
+        if (Array.isArray(d.moneyLogs)) {
+          d.moneyLogs = d.moneyLogs.filter((m) => {
+            if (!m) return false;
+            const mid = String(m.id || "");
+            if (deletedIdsSet && deletedIdsSet.has(mid)) return false;
+            const recId =
+              m.photoRecordId ||
+              String(m.photoSourceKey || "").replace(/^photo_meta_/, "") ||
+              String(m.photoMetaSourceKey || "").replace(/^photo_meta_/, "");
+            if (recId && isDeadSource(recId)) return false;
+            if (m.todoSourceKey) {
+              const tid = String(m.todoSourceKey).replace(/^todo_pay_/, "");
+              if (isDeadSource(tid)) return false;
+            }
+            return true;
+          });
+        }
+        return d;
+      }
+
       function saveAppData(data) {
         if (window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()) {
           return;
         }
+
         stripSharedItemsFromMainData(data);
         const isSharedDerived = (x) => {
           if (!x || typeof x !== "object") return false;
@@ -5443,6 +5491,12 @@
         if (typeof stripDeletedFromData === "function") {
           normalizedNext = stripDeletedFromData(normalizedNext);
         }
+        purgeOrphanedPhotoAndMoneyLogs(
+          normalizedNext,
+          typeof getDeletedRecordIds === "function"
+            ? getDeletedRecordIds()
+            : new Set()
+        );
 
         if (typeof cleanPhotosInData === "function") {
           normalizedNext = cleanPhotosInData(normalizedNext);
@@ -6515,7 +6569,7 @@
           .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
 
         const money = (state.data.moneyLogs || [])
-          .filter((m) => m.date === dateStr)
+          .filter((m) => m.date === dateStr && !isPhotoLinkedMoneyLog(m))
           .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
 
         const activity = (state.data.activityLogs || [])
@@ -8571,12 +8625,15 @@
                                                   }
                                                   ${
                                                     pMemo
-                                                      ? `<div class="text-[7.5px] leading-tight break-words">📝${esc(
+                                                      ? `<div class="text-[7.5px] leading-tight break-words">📝${linkifyTextHtml(
                                                           pMemo
                                                         )}</div>`
                                                       : ""
                                                   }
-                                                </div>
+                                                  
+                                                  
+                                                  
+                                                  </div>
                                               `;
                   })
                   .join("")}</div>`
@@ -8974,8 +9031,16 @@
             ? getTodayStr()
             : `${y}-${pad2(m)}-01`;
 
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(nextFocus) ||
+          state.mainNav !== "calendar" ||
+          (typeof infiniteCal !== "undefined" && infiniteCal.loading)
+        ) {
+          return;
+        }
         if (state.focusDate.slice(0, 7) !== nextFocus.slice(0, 7)) {
           state.focusDate = nextFocus;
+
           const titleEl = document.getElementById("header-title");
           const medText = document.getElementById("header-med-text");
           if (titleEl) {
@@ -45932,7 +45997,19 @@
             photoLogs = [],
             daySlots = {};
 
+          const deletedMainIds =
+            typeof getDeletedRecordIds === "function"
+              ? getDeletedRecordIds()
+              : new Set();
           getActiveFilteredItems(gData).forEach((it) => {
+            if (!it || it.showInTimeline === false) return;
+            const rawSrc =
+              it.sourceId ||
+              (String(it.id || "").startsWith("sh_")
+                ? String(it.id).slice(3)
+                : "");
+            if (rawSrc && deletedMainIds.has(String(rawSrc))) return;
+
             const locText = String(it.location || "").trim();
             const locArr = locText
               ? locText
