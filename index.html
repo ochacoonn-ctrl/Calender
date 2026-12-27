@@ -5384,7 +5384,13 @@
         const isSharedItem = (it) => {
           if (!it || typeof it !== "object") return false;
           const id = String(it.id || "");
-          return id.startsWith("sh_") || Boolean(it.sharedSourceId);
+          const title = String(it.title || "");
+          return (
+            id.startsWith("sh_") ||
+            Boolean(it.sharedSourceId) ||
+            Boolean(it.sourceId && id.startsWith("sh_")) ||
+            title.startsWith("👤")
+          );
         };
         const keys = [
           "schedules",
@@ -44779,6 +44785,10 @@
               );
             }
             sharedState.activeGroupId = gid;
+            if (sharedState.subTab === "settings") {
+              sharedState.subTab = "members"; // 送信直後はタイムラインで見えるようにする
+            }
+            sharedState.searchTopMode = "shared";
             saveLocalSharedState();
             const pushedOk = await pushGroupToFirestore(gid);
             window.closeModal?.();
