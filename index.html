@@ -3303,8 +3303,39 @@
       }
 
       function deletePhotoAndSync(targetPhoto, fallbackDate = "") {
-        if (typeof removeDuplicatePhotoEverywhere !== "function") return false;
-        const ok = removeDuplicatePhotoEverywhere(targetPhoto, fallbackDate);
+        const dStr = fallbackDate || targetPhoto?.date || "";
+        if (targetPhoto && typeof markPhotoAsDeleted === "function") {
+          markPhotoAsDeleted(targetPhoto, dStr);
+        }
+        if (targetPhoto?.id && typeof markRecordAsDeleted === "function") {
+          markRecordAsDeleted(targetPhoto.id);
+        }
+        let ok = false;
+        if (typeof removeDuplicatePhotoEverywhere === "function") {
+          ok = removeDuplicatePhotoEverywhere(targetPhoto, dStr);
+        }
+        // 編集画面に出ない孤児 photoLogs もここで確実に除去
+        if (Array.isArray(state?.data?.photoLogs) && targetPhoto) {
+          const targetId = String(targetPhoto.id || "");
+          const targetKey =
+            typeof safePhotoKey === "function"
+              ? safePhotoKey(targetPhoto, dStr)
+              : "";
+          const beforeLen = state.data.photoLogs.length;
+          state.data.photoLogs = state.data.photoLogs.filter((p) => {
+            if (!p) return false;
+            if (targetId && String(p.id || "") === targetId) return false;
+            if (
+              targetKey &&
+              typeof safePhotoKey === "function" &&
+              safePhotoKey(p, p.date || dStr) === targetKey
+            ) {
+              return false;
+            }
+            return true;
+          });
+          if (state.data.photoLogs.length !== beforeLen) ok = true;
+        }
         if (!ok) return false;
 
         const nowTs = Date.now();
@@ -31057,16 +31088,80 @@
           });
         });
 
-        const activeOut = out.filter(
-          (entry) =>
-            !isDeletedPhotoEntry(
+        const isSharedSnap = Boolean(
+          window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+        );
+        const aliveRecordIds = new Set([
+          ...(state.data.schedules || []).map((x) => String(x?.id || "")),
+          ...(state.data.todos || []).map((x) => String(x?.id || "")),
+          ...(state.data.healthLogs || []).map((x) => String(x?.id || "")),
+          ...(state.data.moneyLogs || []).map((x) => String(x?.id || "")),
+          ...(state.data.activityLogs || []).map((x) => String(x?.id || "")),
+        ]);
+
+        const normSrcKey = (src) => {
+          const s = String(src || "").trim();
+          if (!s) return "";
+          if (/^https?:\/\//i.test(s)) {
+            try {
+              const u = new URL(s);
+              return `url:${u.pathname}`;
+            } catch (_) {
+              return `url:${s.split("?")[0]}`;
+            }
+          }
+          if (typeof safePhotoKey === "function") return safePhotoKey(s, "");
+          return `raw:${s.slice(0, 80)}`;
+        };
+
+        const seenRecordPhotoKeys = new Set();
+        const recordEntries = [];
+        const photoLogEntries = [];
+
+        out.forEach((entry) => {
+          if (
+            isDeletedPhotoEntry(
               entry.dataUrl,
               entry.date || "",
               entry.id,
               entry.memo || ""
             )
-        );
-        return activeOut.sort((a, b) =>
+          ) {
+            return;
+          }
+          const isFromPhotoLogsOnly = !entry.recKind && !entry.recId;
+          if (isFromPhotoLogsOnly) {
+            const m = String(entry.id || "").match(/^(.*?)_(?:pl|pm)_\d+$/);
+            if (m) {
+              const parentId = m[1];
+              if (
+                deletedRecordIds.has(parentId) ||
+                !aliveRecordIds.has(parentId)
+              ) {
+                return;
+              }
+            }
+            // 共有スナップショット時はレコード側で既に拾うため photoLogs 側は重複扱いにする
+            if (isSharedSnap && m) return;
+            photoLogEntries.push(entry);
+          } else {
+            const k = `${entry.date || ""}|${normSrcKey(entry.dataUrl)}`;
+            if (k && seenRecordPhotoKeys.has(k)) return;
+            if (k) seenRecordPhotoKeys.add(k);
+            recordEntries.push(entry);
+          }
+        });
+
+        const finalSeen = new Set(seenRecordPhotoKeys);
+        const mergedActive = [...recordEntries];
+        photoLogEntries.forEach((entry) => {
+          const k = `${entry.date || ""}|${normSrcKey(entry.dataUrl)}`;
+          if (k && finalSeen.has(k)) return;
+          if (k) finalSeen.add(k);
+          mergedActive.push(entry);
+        });
+
+        return mergedActive.sort((a, b) =>
           (b.date || "").localeCompare(a.date || "")
         );
       }
@@ -46085,21 +46180,7 @@
               },
             };
 
-            // 写真タブ・場所一覧（写真付き）でも拾えるように photoLogs にも登録
-            normPhotos.forEach((ph, idx) => {
-              photoLogs.push({
-                id: `${it.id}_pl_${idx}`,
-                date: common.date,
-                title: common.title,
-                location: locText,
-                locations: locArr,
-                memo:
-                  ph.memo ||
-                  (Array.isArray(it.memos) ? it.memos.join(" / ") : ""),
-                dataUrl: ph.dataUrl,
-                url: ph.url,
-              });
-            });
+            // 共有スナップショットでは各レコード側の photos で拾うため photoLogs への二重登録は行わない
 
             if (it.kind === "todo") {
               todos.push({
