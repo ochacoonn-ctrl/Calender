@@ -8713,10 +8713,21 @@
                 : s.startTime
               : "";
             if (ov.time && timeText) lines.push(`🕒${esc(timeText)}`);
+            if (typeof getRemainingHoursMinutesText === "function") {
+              const remTxt = getRemainingHoursMinutesText(
+                dateStr,
+                s.startTime || ""
+              );
+              if (remTxt)
+                lines.push(
+                  `<span class="font-extrabold">⏳${esc(remTxt)}</span>`
+                );
+            }
             if (ov.title && s.title)
               lines.push(
                 `<span class="font-bold">${linkifyTextHtml(s.title)}</span>`
               );
+
             if (ov.location && s.location) lines.push(`📍${esc(s.location)}`);
             (s.memos || []).forEach((m, idx) => {
               if (m && ov.memoShows && ov.memoShows[idx])
@@ -9535,24 +9546,48 @@
               c.border
             }; color:${c.text};"
                                                                                                              class="p-2 rounded-lg border mb-1.5 cursor-pointer active:scale-95 transition cell-scroll">
-                                                                                                          ${
-                                                                                                            timeText
-                                                                                                              ? `<div class="text-[9px] font-bold opacity-90">${esc(
-                                                                                                                  timeText
-                                                                                                                )}</div>`
-                                                                                                              : ""
-                                                                                                          }
-                                                                                                          <div class="text-[10.5px] font-bold leading-relaxed break-words whitespace-normal">${linkifyTextHtml(
-                                                                                                            s.title ||
-                                                                                                              "（無題の予定）"
-                                                                                                          )}</div>
-                                                                                                          ${
-                                                                                                            s.location
-                                                                                                              ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${esc(
-                                                                                                                  s.location
-                                                                                                                )}</div>`
-                                                                                                              : ""
-                                                                                                          }
+                                                                                                             ${(() => {
+                                                                                                               const remTxt =
+                                                                                                                 typeof getRemainingHoursMinutesText ===
+                                                                                                                 "function"
+                                                                                                                   ? getRemainingHoursMinutesText(
+                                                                                                                       dStr,
+                                                                                                                       s.startTime ||
+                                                                                                                         ""
+                                                                                                                     )
+                                                                                                                   : "";
+                                                                                                               return `
+      <div class="flex items-center justify-between gap-1 flex-wrap">
+        ${
+          timeText
+            ? `<span class="text-[9px] font-bold opacity-90">${esc(
+                timeText
+              )}</span>`
+            : "<span></span>"
+        }
+        ${
+          remTxt
+            ? `<span class="px-1.5 py-0.5 rounded-full bg-white text-[#B84C5C] text-[8.5px] font-extrabold">${esc(
+                remTxt
+              )}</span>`
+            : ""
+        }
+      </div>
+    `;
+                                                                                                             })()}
+<div class="text-[10.5px] font-bold leading-relaxed break-words whitespace-normal">${linkifyTextHtml(
+              s.title || "（無題の予定）"
+            )}</div>
+
+
+
+${
+  s.location
+    ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${esc(
+        s.location
+      )}</div>`
+    : ""
+}
                                                                                                           ${(
                                                                                                             s.memos ||
                                                                                                             []
@@ -11008,8 +11043,24 @@
                                                                                                                               )}</span>`
                                                                                                                             : ""
                                                                                                                         }
-                                                                                                                        <span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
-                                                                                                                      </div>
+                                                                                                                        ${(() => {
+                                                                                                                          const remTxt =
+                                                                                                                            getRemainingHoursMinutesText(
+                                                                                                                              dateStr,
+                                                                                                                              s.startTime ||
+                                                                                                                                ""
+                                                                                                                            );
+                                                                                                                          return remTxt
+                                                                                                                            ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-[#B84C5C] font-extrabold">${esc(
+                                                                                                                                remTxt
+                                                                                                                              )}</span>`
+                                                                                                                            : "";
+                                                                                                                        })()}
+<span class="text-[10px] px-2 py-0.5 rounded-xl bg-black/20">編集</span>
+
+
+
+</div>
                                                                                                                     </div>
                                                                                                                     <div class="text-sm font-bold mt-1 leading-relaxed break-words">${linkifyTextHtml(
                                                                                                                       s.title ||
@@ -13818,24 +13869,18 @@
       }
 
       function renderTodoCountdownLargeHtml(t) {
-        const targetDate = t.startDate || t.date;
-        if (!targetDate) return "";
-        const diff = todoDiffDaysLocal(getTodayStr(), targetDate);
-        const label =
-          diff === 0
-            ? "⏳ 本日"
-            : diff > 0
-            ? `⏳ あと${diff}日`
-            : `⏳ ${Math.abs(diff)}日経過`;
-        let cls = "bg-white text-[#4A3B2C] border-white";
-        let blink = "";
-        if (diff >= 0 && diff <= 1) {
-          cls = "bg-[#D96B7B] text-white border-[#FFE2E7]";
-          blink = "now-blink-dot";
-        } else if (diff > 1 && diff <= 7) {
-          cls = "bg-[#F59E0B] text-white border-[#FEF3C7]";
-        }
-        return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-extrabold border-2 shadow-sm ${cls} ${blink}">${label}</span>`;
+        const combo = getTodoRangeCountdownText(t);
+        if (!combo) return "";
+        const isUrgent =
+          combo.includes("終了当日") ||
+          combo.includes("開始当日") ||
+          combo.includes("残0日") ||
+          combo.includes("残0分");
+        return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-extrabold border-2 shadow-sm ${
+          isUrgent
+            ? "bg-[#D96B7B] text-white border-[#FFE2E7] now-blink-dot"
+            : "bg-white text-[#4A3B2C] border-white"
+        }">⏳ ${esc(combo)}</span>`;
       }
 
       function buildTodoCardHtml(t) {
@@ -13951,6 +13996,50 @@
                                                                                                                               ? `<span class="text-[10.5px] font-bold text-white/95">📅 ${dateRangeText}</span>`
                                                                                                                               : `<span class="text-[10px] text-white/70">日付なし</span>`
                                                                                                                           }
+                                                                                                                          ${(() => {
+                                                                                                                            const pm =
+                                                                                                                              typeof getTodoRangeProgressMeta ===
+                                                                                                                              "function"
+                                                                                                                                ? getTodoRangeProgressMeta(
+                                                                                                                                    t
+                                                                                                                                  )
+                                                                                                                                : null;
+                                                                                                                            if (
+                                                                                                                              !pm
+                                                                                                                            )
+                                                                                                                              return "";
+                                                                                                                            return `
+                                                                                                                              <div class="w-full mt-1 space-y-0.5">
+                                                                                                                                <div class="flex items-center justify-between text-[9.5px] font-extrabold ${
+                                                                                                                                  pm.isExpired
+                                                                                                                                    ? "text-[#FFE2E7]"
+                                                                                                                                    : "text-white/90"
+                                                                                                                                }">
+                                                                                                                                  <span>${
+                                                                                                                                    pm.isExpired
+                                                                                                                                      ? "⚠️ "
+                                                                                                                                      : ""
+                                                                                                                                  }${esc(
+                                                                                                                              pm.label
+                                                                                                                            )}</span>
+                                                                                                                                </div>
+                                                                                                                                <div class="w-full h-1.5 rounded-full bg-black/25 overflow-hidden ${
+                                                                                                                                  pm.isExpired
+                                                                                                                                    ? "ring-1 ring-[#FCA5A5]"
+                                                                                                                                    : ""
+                                                                                                                                }">
+                                                                                                                                  <div class="h-full rounded-full ${
+                                                                                                                                    pm.isExpired
+                                                                                                                                      ? "bg-[#EF4444]"
+                                                                                                                                      : "bg-white/90"
+                                                                                                                                  }" style="width:${
+                                                                                                                              pm.pct
+                                                                                                                            }%;"></div>
+                                                                                                                                </div>
+                                                                                                                              </div>
+                                                                                                                            `;
+                                                                                                                          })()}
+                                                                                                                          
                                                                                                                           ${
                                                                                                                             t.time
                                                                                                                               ? `<span class="text-[10.5px] font-bold text-white/95">🕒 ${esc(
@@ -16695,6 +16784,74 @@
         return nowMin >= s && nowMin < s + 30;
       }
 
+      function getRemainingHoursMinutesText(dateStr, timeStr) {
+        if (!dateStr || !timeStr || !/^\d{2}:\d{2}$/.test(String(timeStr))) {
+          return "";
+        }
+        const todayStr = getTodayStr();
+        if (dateStr !== todayStr) return "";
+
+        const targetMin = timeStrToMinutes(timeStr);
+        if (targetMin < 0) return "";
+        const nowMin = getNowMinutes();
+        const diff = targetMin - nowMin;
+
+        if (diff > 0) {
+          return `残${formatMinutes(diff)}`;
+        }
+        if (diff === 0) {
+          return "いま";
+        }
+        return `経過${formatMinutes(Math.abs(diff))}`;
+      }
+
+      function getTodoRangeCountdownText(todo) {
+        if (!todo || Number(todo.status) === 2) return "";
+        const todayStr = getTodayStr();
+        const startD = todo.startDate || todo.date || "";
+        const endD = todo.endDate || "";
+
+        let baseLabel = "";
+        if (startD && todayStr < startD) {
+          const d = diffDays(todayStr, startD);
+          baseLabel = `開始まで残${d}日`;
+        } else if (endD && todayStr <= endD) {
+          const d = diffDays(todayStr, endD);
+          baseLabel = d === 0 ? "終了当日" : `終了まで残${d}日`;
+        } else if (startD && todayStr === startD) {
+          baseLabel = "開始当日";
+        }
+
+        const timeLabel = getRemainingHoursMinutesText(
+          todo.date || startD,
+          todo.time || ""
+        );
+        return [baseLabel, timeLabel].filter(Boolean).join("・");
+      }
+
+      function getTodoRangeProgressMeta(todo) {
+        if (!todo || Number(todo.status) === 2) return null;
+        const todayStr = getTodayStr();
+        const startD = todo.startDate || todo.date || "";
+        const endD = todo.endDate || "";
+        if (!startD || !endD || endD < startD) return null;
+
+        const isExpired = todayStr > endD;
+        const totalSpan = Math.max(1, diffDays(startD, endD));
+        const elapsed = diffDays(startD, todayStr);
+        const pct = isExpired
+          ? 100
+          : Math.max(0, Math.min(100, Math.round((elapsed / totalSpan) * 100)));
+
+        return {
+          isExpired,
+          pct,
+          label: isExpired
+            ? `期限超過 ${diffDays(endD, todayStr)}日`
+            : `期間進捗 ${pct}%`,
+        };
+      }
+
       function ensureSelectedRoutine() {
         const routines = state.data.timetable?.routines || [];
         if (routines.length === 0) return null;
@@ -16774,6 +16931,22 @@
             renderTimetableView(main);
             main.scrollTop = prevTop;
             return;
+          }
+          if (
+            main &&
+            state.mainNav === "calendar" &&
+            state.calTab === "day1" &&
+            !document.getElementById("modal-root")?.classList.contains("flex")
+          ) {
+            const prevTop = main.scrollTop;
+            render1DayCalendar(main);
+            main.scrollTop = prevTop;
+          }
+          if (
+            typeof isStartupModalOpen === "function" &&
+            isStartupModalOpen()
+          ) {
+            renderStartupModal();
           }
         }
         lastTimetableMinute = nowMin;
@@ -17041,25 +17214,33 @@
 
                                                                                                                       </div>
 
-                                                                                                                      ${
-                                                                                                                        !isCal &&
-                                                                                                                        !isRoutineMode
-                                                                                                                          ? `
-                                                                                                                        <button type="button" data-tt-done="${
-                                                                                                                          it.id
-                                                                                                                        }" class="w-9 h-9 rounded-xl border-2 flex items-center justify-center shrink-0 text-sm font-bold transition ${
-                                                                                                                              it.done
-                                                                                                                                ? "bg-[#8BA88E] border-[#6A8E6E] text-white"
-                                                                                                                                : "bg-white/85 border-cream-300 text-cream-500"
-                                                                                                                            }">${
-                                                                                                                              it.done
-                                                                                                                                ? "✓"
-                                                                                                                                : ""
-                                                                                                                            }</button>
-                                                                                                                      `
-                                                                                                                          : ""
-                                                                                                                      }
-                                                                                                                    </div>
+                                                                                                                      <div class="flex flex-col items-end gap-1 shrink-0">
+  ${(() => {
+    const remTxt = getRemainingHoursMinutesText(
+      state.timetableView?.date || getTodayStr(),
+      it.startTime || ""
+    );
+    return remTxt
+      ? `<span class="px-2 py-0.5 rounded-full bg-white/90 border border-cream-300 text-[9.5px] font-extrabold text-[#B84C5C] whitespace-nowrap">${esc(
+          remTxt
+        )}</span>`
+      : "";
+  })()}
+  ${
+    !isCal && !isRoutineMode
+      ? `<button type="button" data-tt-done="${
+          it.id
+        }" class="w-9 h-9 rounded-xl border-2 flex items-center justify-center shrink-0 text-sm font-bold transition ${
+          it.done
+            ? "bg-[#8BA88E] border-[#6A8E6E] text-white"
+            : "bg-white/85 border-cream-300 text-cream-500"
+        }">${it.done ? "✓" : ""}</button>`
+      : ""
+  }
+</div>
+
+
+</div>
                                                                                                                   </div>
                                                                                                                 `;
         });
@@ -17633,12 +17814,18 @@
                                                                                                               )}" class="w-full px-3 py-2 rounded-2xl bg-white border border-cream-200 text-xs font-bold text-cream-800" />
                                                                                                             </div>
                                                                                                             <div>
-                                                                                                              <label class="block text-[11px] font-bold text-cream-600 mb-1">終了時刻（分単位）</label>
-                                                                                                              <input id="ts-end" type="time" step="60" value="${esc(
-                                                                                                                form.endTime
-                                                                                                              )}" class="w-full px-3 py-2 rounded-2xl bg-white border border-cream-200 text-xs font-bold text-cream-800" />
-                                                                                                            </div>
-                                                                                                          </div>
+  <div class="flex items-center justify-between mb-1">
+    <label class="text-[11px] font-bold text-cream-600">終了時刻（任意）</label>
+    <button type="button" id="ts-clr-end" class="px-2 py-0.5 rounded-lg bg-cream-200/80 text-cream-700 text-[10px] font-bold">クリア</button>
+  </div>
+  <input id="ts-end" type="time" step="60" value="${esc(
+    form.endTime || ""
+  )}" class="w-full px-3 py-2 rounded-2xl bg-white border border-cream-200 text-xs font-bold text-cream-800" />
+</div>
+
+
+
+</div>
 
                                                                                                           <div class="space-y-1">
                                                                                                             <div class="text-[10.5px] font-bold text-cream-600">終了時刻を分で調整</div>
@@ -17798,6 +17985,13 @@
             if (el) el.value = "";
             form.memo = "";
           };
+
+          document.getElementById("ts-clr-end").onclick = () => {
+            const el = document.getElementById("ts-end");
+            if (el) el.value = "";
+            form.endTime = "";
+          };
+
           root.querySelectorAll("[data-ts-cat]").forEach((btn) => {
             btn.onclick = () => {
               sync();
@@ -17913,11 +18107,17 @@
             if (!form.title.trim())
               return showToast("内容を入力してください", "error");
 
+            const safePhotos =
+              typeof cleanPhotosForSave === "function"
+                ? cleanPhotosForSave(form.photos, form.date)
+                : Array.isArray(form.photos)
+                ? form.photos
+                : [];
             const rec = {
               ...form,
               title: form.title.trim(),
               memo: (form.memo || "").trim(),
-              photos: cleanPhotosForSave(form.photos, form.date),
+              photos: safePhotos,
             };
 
             upsertArray(arr, rec, isEdit);
@@ -41373,12 +41573,9 @@
                 };
                 const datesToSave = form.noDate
                   ? [""]
-                  : expandDatesSafe(
-                      form.date,
-                      form.endDate,
-                      form.multiDates,
-                      true
-                    );
+                  : Array.isArray(form.multiDates) && form.multiDates.length > 0
+                  ? Array.from(new Set(form.multiDates)).sort()
+                  : [form.startDate || form.date || getTodayStr()];
 
                 const pendingWatchDraft =
                   !isEdit && state && state._pendingWatchlistDraft
@@ -42704,7 +42901,26 @@
                   ? `<span class="text-[10.5px] px-2 py-0.5 rounded-full bg-white text-[#4A3B2C] font-extrabold">⏳${esc(
                       s.countdownLabel || "予定"
                     )}</span>`
-                  : `<span class="text-[10px] text-white/90 font-bold">編集 ›</span>`
+                  : `
+                  
+                  
+                  
+                  ${(() => {
+                    const remTxt = getRemainingHoursMinutesText(
+                      todayStr,
+                      s.startTime || ""
+                    );
+                    return remTxt
+                      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-[#B84C5C] font-extrabold">${esc(
+                          remTxt
+                        )}</span>`
+                      : `<span class="text-[10px] text-white/90 font-bold">編集 ›</span>`;
+                  })()}
+
+
+                  
+                  
+                  `
               }
             </div>
             <div class="text-[17px] font-extrabold leading-snug break-words">${linkifyTextHtml(
@@ -42925,24 +43141,30 @@
                                                                                                                                             : ""
                                                                                                                                         }
                                                                                                                                       </div>
-                                                                                                                                      <div class="text-xs font-bold text-cream-800 break-words">${
-                                                                                                                                        t.pinned
-                                                                                                                                          ? "📌 "
-                                                                                                                                          : ""
-                                                                                                                                      }${esc(
-                                                                                                                                    t.title ||
-                                                                                                                                      t
-                                                                                                                                        .contents?.[0]
-                                                                                                                                        ?.text ||
-                                                                                                                                      "ToDo"
-                                                                                                                                  )}</div>
-                                                                                                                                      ${
-                                                                                                                                        t.location
-                                                                                                                                          ? `<div class="text-[10.5px] text-cream-600 mt-0.5">📍 ${esc(
-                                                                                                                                              t.location
-                                                                                                                                            )}</div>`
-                                                                                                                                          : ""
-                                                                                                                                      }
+                                                                                                                                      <div class="flex items-start justify-between gap-1.5">
+  <div class="text-xs font-bold text-cream-800 break-words flex-1 min-w-0">${
+    t.pinned ? "📌 " : ""
+  }${esc(t.title || t.contents?.[0]?.text || "ToDo")}</div>
+  ${(() => {
+    const cdTxt =
+      typeof getTodoRangeCountdownText === "function"
+        ? getTodoRangeCountdownText(t)
+        : "";
+    return cdTxt
+      ? `<span class="px-2 py-0.5 rounded-full bg-pastel-rose text-pastel-roseText border border-pink-200 text-[9.5px] font-extrabold shrink-0 whitespace-nowrap">${esc(
+          cdTxt
+        )}</span>`
+      : "";
+  })()}
+</div>
+
+${
+  t.location
+    ? `<div class="text-[10.5px] text-cream-600 mt-0.5">📍 ${esc(
+        t.location
+      )}</div>`
+    : ""
+}
                                                                                                                                       ${
                                                                                                                                         (
                                                                                                                                           t.contents ||
@@ -43745,6 +43967,20 @@
           return sharedState.cache[groupId];
         }
 
+        function isAlreadySharedRecord(groupId, sourceId) {
+          const gid = String(groupId || sharedState.activeGroupId || "").trim();
+          const sid = String(sourceId || "").trim();
+          if (!gid || !sid) return false;
+          const gData = sharedState.cache?.[gid];
+          const items = Array.isArray(gData?.items) ? gData.items : [];
+          return items.some(
+            (x) =>
+              x &&
+              (String(x.sourceId || "") === sid ||
+                String(x.id || "") === `sh_${sid}`)
+          );
+        }
+
         function linkifySharedBlue(raw) {
           if (typeof linkifyTextHtml === "function") {
             return linkifyTextHtml(raw);
@@ -44346,10 +44582,22 @@
               .doc(gid)
               .set(payloadToSend, { merge: true });
 
+            gData.lastSyncedAt = Date.now();
+            gData.pendingPushCount = 0;
+            gData.lastSyncErrorAt = 0;
+            saveLocalSharedState();
+
             sharedState.lastError = "";
             return true;
           } catch (err) {
+            gData.lastSyncErrorAt = Date.now();
+            gData.pendingPushCount = Math.max(
+              1,
+              (Number(gData.pendingPushCount) || 0) + 1
+            );
+            saveLocalSharedState();
             console.warn("Shared group push failed:", err);
+
             const detail =
               err && (err.code || err.message)
                 ? String(err.code || err.message).slice(0, 60)
@@ -44642,7 +44890,14 @@
                                             safeRecord.category ||
                                             "記録"
                                         )}</b></span>
-                                      </label>
+${
+  isAlreadySharedRecord(opts.groupId, safeRecord.id)
+    ? `<span class="ml-auto px-2 py-0.5 rounded-full bg-pastel-butter text-pastel-butterText border border-amber-300 text-[10px] font-extrabold shrink-0">送信済み（更新になります）</span>`
+    : ""
+}
+
+
+</label>
                                       <label class="flex items-center gap-2 p-2 rounded-xl bg-white border border-cream-200">
                                         <input id="sh-time" type="checkbox" checked class="accent-[#C99464]" />
                                         <span>日時・時間</span>
@@ -44951,10 +45206,22 @@
                                       <input type="checkbox" data-mds-item="${i}" ${
                                   e.checked ? "checked" : ""
                                 } class="accent-[#4F83A8]" />
-                                      <span>${escSafe(e.date)} ${escSafe(
+                                <span>${escSafe(e.date)} ${escSafe(
                                   e.label
                                 )}</span>
-                                    </label>
+${
+  isAlreadySharedRecord(
+    document.getElementById("mds-group")?.value ||
+      sharedState.activeGroupId ||
+      sharedState.groups[0]?.id,
+    e.item?.id
+  )
+    ? `<span class="px-1.5 py-0.5 rounded-full bg-pastel-butter text-pastel-butterText border border-amber-300 text-[9.5px] font-extrabold shrink-0">送信済み（更新になります）</span>`
+    : ""
+}
+
+
+</label>
                                     <label class="inline-flex items-center gap-1 text-[10.5px] font-bold text-pastel-skyText shrink-0">
                                       <input type="checkbox" data-mds-tl="${i}" ${
                                   e.showInTimeline !== false ? "checked" : ""
@@ -45560,6 +45827,38 @@
           return changed;
         }
 
+        function hideSharedItemEverywhere(gData, itemId, opts = {}) {
+          if (!gData || !itemId) return null;
+          const items = Array.isArray(gData.items) ? gData.items : [];
+          const target = items.find(
+            (x) =>
+              x &&
+              (String(x.id) === String(itemId) ||
+                String(x.sourceId) === String(itemId) ||
+                String(x.id) === `sh_${itemId}`)
+          );
+          if (!target) return null;
+
+          const snapshot = JSON.parse(JSON.stringify(target));
+          target.hiddenFromTimeline = true;
+          target.hiddenFromSharedCalendar = true;
+          target.showInTimeline = false;
+          target.updatedAt = Date.now();
+
+          if (opts.removeFromItems) {
+            gData.items = items.filter((x) => x && x.id !== target.id);
+          }
+
+          if (opts.removeBoardPosts) {
+            gData.boardPosts = (gData.boardPosts || []).filter(
+              (bp) =>
+                String(bp?.sourceItemId || "") !== String(target.id) &&
+                String(bp?.sourceItemId || "") !== String(target.sourceId || "")
+            );
+          }
+          return snapshot;
+        }
+
         function openSharedItemEditModal(groupId, itemId) {
           const gid = groupId || sharedState.activeGroupId;
           const gData = gid ? ensureGroupCache(gid) : null;
@@ -45797,14 +46096,16 @@
           };
 
           document.getElementById("se-del").onclick = async () => {
-            const removed = JSON.parse(JSON.stringify(it));
+            const removed =
+              hideSharedItemEverywhere(gData, itemId, {
+                removeFromItems: true,
+                removeBoardPosts: false,
+              }) || JSON.parse(JSON.stringify(it));
             const linkedSourceId =
               removed.sourceId ||
               (String(itemId).startsWith("sh_") ? String(itemId).slice(3) : "");
 
-            gData.items = (gData.items || []).filter((x) => x.id !== itemId);
             saveLocalSharedState();
-
             await pushGroupToFirestore(gid);
 
             window.closeModal?.();
@@ -45857,8 +46158,10 @@
           const refs = findLinkedSharedRefs(record.id);
           if (refs.length === 0) return;
           const title = record.title || record.category || "記録";
+          toastFn(`共有側も編集しますか？（${title}）`);
           openMirrorConfirmModal({
             title: "共有側も編集しますか？",
+
             message: `「${title}」は共有グループ（${refs
               .map((r) => r.groupLabel)
               .join(
@@ -45900,19 +46203,21 @@
         function notifyMainDeleteToShared(deletedId, titleHint = "記録") {
           const refs = findLinkedSharedRefs(deletedId);
           if (refs.length === 0) return;
+          toastFn(`共有側も削除しますか？（${titleHint}）`);
           openMirrorConfirmModal({
             title: "共有側も削除しますか？",
+
             message: `「${titleHint}」は共有グループ（${refs
               .map((r) => r.groupLabel)
               .join("、")}）と紐づいています。\n共有側からも削除しますか？`,
             onYes: async () => {
               for (const ref of refs) {
                 const gData = ensureGroupCache(ref.groupId);
-                gData.items = (gData.items || []).filter(
-                  (x) =>
-                    String(x?.sourceId || "") !== String(deletedId) &&
-                    String(x?.id || "") !== `sh_${deletedId}`
-                );
+                hideSharedItemEverywhere(gData, deletedId, {
+                  removeFromItems: true,
+                  removeBoardPosts: true,
+                });
+
                 gData.boardPosts = (gData.boardPosts || []).filter(
                   (bp) =>
                     String(bp?.sourceItemId || "") !== `sh_${deletedId}` &&
@@ -46136,18 +46441,8 @@
             photoLogs = [],
             daySlots = {};
 
-          const deletedMainIds =
-            typeof getDeletedRecordIds === "function"
-              ? getDeletedRecordIds()
-              : new Set();
           getActiveFilteredItems(gData).forEach((it) => {
-            if (!it || it.showInTimeline === false) return;
-            const rawSrc =
-              it.sourceId ||
-              (String(it.id || "").startsWith("sh_")
-                ? String(it.id).slice(3)
-                : "");
-            if (rawSrc && deletedMainIds.has(String(rawSrc))) return;
+            if (!it || it.hiddenFromSharedCalendar) return;
 
             const locText = String(it.location || "").trim();
             const locArr = locText
@@ -47613,26 +47908,28 @@
                                                           </select>
                                                         </div>
 
-                                                        <div class="text-xs font-bold text-cream-800 break-words whitespace-pre-wrap">${escFn(
+                                                        <div class="text-xs font-bold text-cream-800 break-words whitespace-pre-wrap">${linkifySharedBlue(
                                                           bp.title || ""
                                                         )}</div>
-                                                        ${
-                                                          bp.text
-                                                            ? `<div class="text-[11px] text-cream-600 whitespace-pre-wrap break-words">${escFn(
-                                                                bp.text
-                                                              )}</div>`
-                                                            : ""
-                                                        }
-                                                        ${memos
-                                                          .filter(Boolean)
-                                                          .map(
-                                                            (m) =>
-                                                              `<div class="text-[11px] text-cream-700 bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/70 break-words whitespace-pre-wrap">📝 ${escFn(
-                                                                m
-                                                              )}</div>`
-                                                          )
-                                                          .join("")}
-                                                          ${photoCardsHtml}
+${
+  bp.text
+    ? `<div class="text-[11px] text-cream-600 whitespace-pre-wrap break-words">${linkifySharedBlue(
+        bp.text
+      )}</div>`
+    : ""
+}
+${memos
+  .filter(Boolean)
+  .map(
+    (m) =>
+      `<div class="text-[11px] text-cream-700 bg-cream-50 rounded-xl px-2.5 py-1.5 border border-cream-200/70 break-words whitespace-pre-wrap">📝 ${linkifySharedBlue(
+        m
+      )}</div>`
+  )
+  .join("")}
+
+
+${photoCardsHtml}
                                                         ${renderSharedPhotoBreakdownHtml(
                                                           photos
                                                         )}
@@ -47717,8 +48014,7 @@
 
             const safePicked = picked === "joint" ? "joint" : "all";
             const safeItems = gData.items.filter(
-              (it) =>
-                it.showInTimeline !== false && isItemForMember(it, safePicked)
+              (it) => !it.hiddenFromTimeline && isItemForMember(it, safePicked)
             );
 
             bodyHtml = `
@@ -47839,6 +48135,31 @@
                                                       : "100%"
                                                   }</span>
                                                 </div>
+                                                <div class="flex items-center justify-between text-[10px] font-bold text-cream-600">
+                                                  <span>最終同期: ${
+                                                    gData.lastSyncedAt &&
+                                                    typeof formatSavedTime ===
+                                                      "function"
+                                                      ? escFn(
+                                                          formatSavedTime(
+                                                            gData.lastSyncedAt
+                                                          )
+                                                        )
+                                                      : "未同期"
+                                                  }</span>
+                                                  <span class="${
+                                                    (Number(
+                                                      gData.pendingPushCount
+                                                    ) || 0) > 0
+                                                      ? "text-pastel-roseText"
+                                                      : "text-cream-600"
+                                                  }">未送信: ${
+              Number(gData.pendingPushCount) || 0
+            }件</span>
+                                                </div>
+                                                
+                                                
+                                                
                                                 <div class="grid grid-cols-2 gap-1.5 pt-1">
                                                   <button id="sh-settings-push" type="button" class="py-2 rounded-xl bg-[#4F83A8] text-white text-xs font-bold active:scale-95 transition">☁️ 今すぐデータ保存</button>
                                                   <button id="sh-settings-pull" type="button" class="py-2 rounded-xl bg-[#8BA88E] text-white text-xs font-bold active:scale-95 transition">📥 データ取り込み</button>
@@ -49322,85 +49643,7 @@
             };
           });
 
-          root.querySelectorAll("[data-sh-bpost-edit]").forEach((btn) => {
-            btn.onclick = () => {
-              const bp = (gData.boardPosts || []).find(
-                (x) => x.id === btn.dataset.shBpostEdit
-              );
-              const modalRoot = document.getElementById("modal-root");
-              if (!bp || !modalRoot) return;
-              modalRoot.innerHTML = `
-                                  <div class="bg-cream-50 w-full max-w-[390px] rounded-t-3xl sm:rounded-3xl p-4 border border-cream-200 shadow-2xl space-y-2.5">
-                                    <div class="flex items-center justify-between border-b border-cream-200 pb-2">
-                                      <h3 class="text-sm font-bold text-cream-800">📌 掲示板を編集</h3>
-                                      <button id="bpe-sh-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold">✕</button>
-                                    </div>
-                                    <input id="bpe-sh-title" type="text" value="${escFn(
-                                      bp.title || ""
-                                    )}" placeholder="タイトル" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs font-bold" />
-                                    <textarea id="bpe-sh-text" rows="4" placeholder="本文" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-200 text-xs resize-none">${escFn(
-                                      bp.text || ""
-                                    )}</textarea>
-                                    <button id="bpe-sh-save" type="button" class="w-full py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold">変更を保存</button>
-                                  </div>
-                                `;
-              modalRoot.classList.remove("hidden");
-              modalRoot.classList.add("flex");
-              modalRoot.onclick = (e) => {
-                if (e.target === modalRoot) window.closeModal?.();
-              };
-              document.getElementById("bpe-sh-close").onclick = () =>
-                window.closeModal?.();
-              document.getElementById("bpe-sh-save").onclick = async () => {
-                const nextTitle = (
-                  document.getElementById("bpe-sh-title")?.value || ""
-                ).trim();
-                const nextText = (
-                  document.getElementById("bpe-sh-text")?.value || ""
-                ).trim();
-                if (!nextTitle) {
-                  toastFn("タイトルを入力してください", "error");
-                  return;
-                }
-                bp.title = nextTitle;
-                bp.text = nextText;
-                bp.updatedAt = Date.now();
-                saveLocalSharedState();
-                await pushGroupToFirestore(gid);
-                window.closeModal?.();
-                renderSharedAreaIfVisible();
-                toastFn("掲示板を更新しました✏️");
-              };
-            };
-          });
-
-          root.querySelectorAll("[data-sh-bpost-del]").forEach((btn) => {
-            btn.onclick = () => {
-              const id = btn.dataset.shBpostDel;
-              const bp = (gData.boardPosts || []).find((x) => x.id === id);
-              if (!bp) return;
-              const doDel = async () => {
-                gData.boardPosts = (gData.boardPosts || []).filter(
-                  (x) => x.id !== id
-                );
-                saveLocalSharedState();
-                await pushGroupToFirestore(gid);
-                renderSharedAreaIfVisible();
-                toastFn("掲示板から削除しました");
-              };
-              if (typeof showConfirmDialog === "function") {
-                showConfirmDialog(
-                  "掲示板の削除",
-                  `「${bp.title || "この投稿"}」を本当に削除しますか？`,
-                  doDel
-                );
-              } else if (
-                window.confirm(`「${bp.title || "この投稿"}」を削除しますか？`)
-              ) {
-                doDel();
-              }
-            };
-          });
+          // 掲示板の編集・削除は上部で登録済みの1回分のみ使用（二重登録を防止）
         }
 
         function ensureSearchTopSwitcher(hostEl) {
@@ -49597,13 +49840,57 @@
                       "タイムラインから削除",
                       `「${
                         it.title || "この記録"
-                      }」をタイムラインからのみ削除しますか？（カレンダー・時間割・ToDo・記録集計・掲示板には残ります）`,
-                      async () => {
-                        it.showInTimeline = false;
+                      }」をタイムラインから消しますか？`,
+                      () => {
+                        it.hiddenFromTimeline = true;
                         it.updatedAt = Date.now();
-                        syncNow();
+                        saveLocalSharedState();
+                        renderSharedAreaIfVisible();
+                        pushGroupToFirestore(gid).catch(() => {});
 
-                        toastFn("タイムラインから削除しました🗑️");
+                        openMirrorConfirmModal({
+                          title: "共有カレンダーからも消しますか？",
+                          message: `「${
+                            it.title || "この記録"
+                          }」を共有カレンダーからも消しますか？`,
+                          onYes: () => {
+                            it.hiddenFromSharedCalendar = true;
+                            it.updatedAt = Date.now();
+                            saveLocalSharedState();
+                            renderSharedAreaIfVisible();
+                            pushGroupToFirestore(gid).catch(() => {});
+
+                            const linkedSourceId =
+                              it.sourceId ||
+                              (String(it.id || "").startsWith("sh_")
+                                ? String(it.id).slice(3)
+                                : "");
+                            if (linkedSourceId) {
+                              openMirrorConfirmModal({
+                                title: "大元カレンダーからも消しますか？",
+                                message: `「${
+                                  it.title || "この記録"
+                                }」を大元カレンダーからも消しますか？`,
+                                onYes: () => {
+                                  applySharedEditToMainData(
+                                    { ...it, sourceId: linkedSourceId },
+                                    true
+                                  );
+                                  renderSharedAreaIfVisible();
+                                  toastFn("大元カレンダーからも消しました🗑️");
+                                },
+                                onNo: () => {
+                                  toastFn("共有カレンダーから消しました");
+                                },
+                              });
+                            } else {
+                              toastFn("共有カレンダーから消しました");
+                            }
+                          },
+                          onNo: () => {
+                            toastFn("タイムラインから消しました");
+                          },
+                        });
                       }
                     );
                     return;
