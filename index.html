@@ -1942,19 +1942,25 @@
       }
 
       /* 大元「記録集計」タブ内の横長写真も上下中央に配置 */
-      #main-content [data-an-results] .overflow-x-auto,
-      #main-content [data-an-results] .cal-photo-strip,
-      #main-content [data-an-results] [data-sh-photo-carousel="1"] {
+      #main-content #an-results-area .overflow-x-auto,
+      #main-content #an-results-area .cal-photo-strip,
+      #main-content #an-results-area [data-sh-photo-carousel="1"] {
         display: flex !important;
+        flex-direction: row !important;
         align-items: center !important;
       }
-      #main-content [data-an-results] .overflow-x-auto > div,
-      #main-content [data-an-results] .cal-photo-strip > div,
-      #main-content [data-an-results] [data-sh-photo-carousel="1"] > div {
+      #main-content #an-results-area .overflow-x-auto > div,
+      #main-content #an-results-area .cal-photo-strip > div,
+      #main-content #an-results-area [data-sh-photo-carousel="1"] > div {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
         margin-top: auto !important;
         margin-bottom: auto !important;
       }
-      #main-content [data-an-results] img {
+      #main-content #an-results-area img {
+        margin-top: auto !important;
+        margin-bottom: auto !important;
         align-self: center !important;
         object-fit: contain !important;
       }
@@ -49913,17 +49919,14 @@ ${photoCardsHtml}
 
                   if (!actionBtn) {
                     const cardOpen = el.closest("[data-sh-card-open]");
-                    const gidNow = sharedState.activeGroupId;
+                    const gidNow =
+                      sharedState.activeGroupId || sharedState.groups?.[0]?.id;
                     const gDataNow = gidNow ? ensureGroupCache(gidNow) : null;
-                    const isImgInSharedCard = Boolean(
-                      cardOpen && el.closest("img")
-                    );
                     if (
                       cardOpen &&
-                      (isImgInSharedCard ||
-                        !el.closest(
-                          "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
-                        )) &&
+                      !el.closest(
+                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
+                      ) &&
                       gidNow &&
                       gDataNow
                     ) {
@@ -49936,7 +49939,6 @@ ${photoCardsHtml}
                       openSharedItemDetailModal(gidNow, targetId);
                       return;
                     }
-
                     return;
                   }
 
