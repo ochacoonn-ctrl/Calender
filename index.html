@@ -49913,34 +49913,35 @@ ${photoCardsHtml}
                   const el = e.target instanceof Element ? e.target : null;
                   if (!el) return;
 
+                  // まず「タイムライン／掲示板カード内の写真・本体タップ」を最優先で拾う
+                  const cardOpen = el.closest("[data-sh-card-open]");
                   const actionBtn = el.closest(
                     "[data-tv-important], [data-sh-item-edit], [data-sh-item-del], [data-sh-react], [data-sh-thread-toggle], [data-sh-pin], [data-sh-board], [data-sh-import], [data-sh-joint], [data-sh-cmt-btn], [data-sh-reply-btn]"
                   );
 
-                  if (!actionBtn) {
-                    const cardOpen = el.closest("[data-sh-card-open]");
+                  if (
+                    cardOpen &&
+                    !actionBtn &&
+                    !el.closest(
+                      "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
+                    )
+                  ) {
                     const gidNow =
                       sharedState.activeGroupId || sharedState.groups?.[0]?.id;
                     const gDataNow = gidNow ? ensureGroupCache(gidNow) : null;
-                    if (
-                      cardOpen &&
-                      !el.closest(
-                        "a, input, textarea, select, [data-open-loc], [data-sh-open-member], [data-sh-jump-sub], [data-sh-item-edit], [data-sh-item-del], [data-sh-bpost-edit], [data-sh-bpost-del], [data-sh-bpost-folder]"
-                      ) &&
-                      gidNow &&
-                      gDataNow
-                    ) {
+                    const targetId = cardOpen.dataset.shCardOpen;
+                    if (gidNow && gDataNow && targetId) {
                       e.preventDefault();
                       e.stopPropagation();
                       if (typeof e.stopImmediatePropagation === "function") {
                         e.stopImmediatePropagation();
                       }
-                      const targetId = cardOpen.dataset.shCardOpen;
                       openSharedItemDetailModal(gidNow, targetId);
                       return;
                     }
-                    return;
                   }
+
+                  if (!actionBtn) return;
 
                   e.preventDefault();
                   e.stopPropagation();
