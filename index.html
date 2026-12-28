@@ -8660,10 +8660,10 @@
             return;
           }
           // 写真タブ内の専用カレンダー（1ヶ月カレンダー）＆ 3ヶ月・1ヶ月タブの写真は拡大しない
-          // タイムラインカード内の写真もタップで記録詳細を開くため拡大をスキップ
+          // タイムラインカード＆記録集計の全体タブ内の写真は、まずカード側で記録詳細を開くため拡大をスキップ
           if (
             img.closest(
-              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open], #cream-shared-space-root"
+              "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open], #cream-shared-space-root, #an-results-area [data-an-edit]"
             )
           ) {
             return;
@@ -34059,40 +34059,34 @@
                                                                                                                           ${
                                                                                                                             fbState.syncId
                                                                                                                               ? `
-                                                                                                                            <div class="space-y-1.5">
+                                                                                                                              <div class="space-y-1.5">
                                                                                                                               <div class="grid grid-cols-2 gap-1.5">
                                                                                                                                 <button id="btn-fb-push-now" type="button" class="py-2 rounded-2xl bg-[#4F83A8] text-white text-xs font-bold active:scale-95 transition">☁️ 今すぐデータ保存</button>
                                                                                                                                 <button id="btn-fb-pull-now" type="button" class="py-2 rounded-2xl bg-[#8BA88E] text-white text-xs font-bold active:scale-95 transition">📥 データ取り込み</button>
                                                                                                                               </div>
                                                                                                                               <button id="btn-fb-logout" type="button" class="w-full py-2 rounded-2xl bg-white border border-cream-300 text-cream-700 text-xs font-bold active:scale-95 transition">ID解除</button>
-                                                                                                                              <div class="pt-1 space-y-1">
-                                                                                                                                <button id="btn-app-update" type="button" class="w-full py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold active:scale-95 transition">
-                                                                                                                                  ${esc(
-                                                                                                                                    appUpdateState.buttonLabel ||
-                                                                                                                                      "⬆️ 最新にアップデート"
-                                                                                                                                  )}
-                                                                                                                                </button>
-                                                                                                                                <div id="app-update-status" class="text-[10.5px] font-bold text-center text-cream-700">
-                                                                                                                                  ${esc(
-                                                                                                                                    appUpdateState.statusText ||
-                                                                                                                                      ""
-                                                                                                                                  )}
-                                                                                                                                </div>
-                                                                                                                              </div>
                                                                                                                             </div>
-
-
-
-
                                                                                                                             `
                                                                                                                               : ""
                                                                                                                           }
 
-
-
-
+                                                                                                                          <div class="pt-1 space-y-1">
+                                                                                                                            <button id="btn-app-update" type="button" class="w-full py-2.5 rounded-2xl bg-[#C99464] text-white text-xs font-bold active:scale-95 transition">
+                                                                                                                              ${esc(
+                                                                                                                                appUpdateState.buttonLabel ||
+                                                                                                                                  "⬆️ 最新にアップデート"
+                                                                                                                              )}
+                                                                                                                            </button>
+                                                                                                                            <div id="app-update-status" class="text-[10.5px] font-bold text-center text-cream-700">
+                                                                                                                              ${esc(
+                                                                                                                                appUpdateState.statusText ||
+                                                                                                                                  ""
+                                                                                                                              )}
+                                                                                                                            </div>
+                                                                                                                          </div>
 
                                                                                                                           </section>
+
 
 
 
@@ -46962,16 +46956,18 @@
           if (!groupId || !gData) return { notices: 0, board: 0 };
           const seen = ensureSeenMeta(groupId);
           const myId = sharedState.profile.memberId;
-          const notices = (gData.announcements || []).filter(
-            (n) =>
-              Number(n.createdAt || 0) > Number(seen.noticesAt || 0) &&
-              n.actorId !== myId
-          ).length;
-          const board = (gData.boardPosts || []).filter(
-            (b) =>
-              Number(b.createdAt || 0) > Number(seen.boardAt || 0) &&
-              b.authorId !== myId
-          ).length;
+          const notices = (gData.announcements || []).filter((n) => {
+            const ts = Number(n.createdAt || n.updatedAt || 0);
+            if (ts <= Number(seen.noticesAt || 0)) return false;
+            if (n.actorId && myId && n.actorId === myId) return false;
+            return true;
+          }).length;
+          const board = (gData.boardPosts || []).filter((b) => {
+            const ts = Number(b.createdAt || b.updatedAt || 0);
+            if (ts <= Number(seen.boardAt || 0)) return false;
+            if (b.authorId && myId && b.authorId === myId) return false;
+            return true;
+          }).length;
           return { notices, board };
         }
 
@@ -47698,6 +47694,21 @@
               },
               true
             );
+          }
+
+          if (sharedState.highlightDate) {
+            const hCell = stage.querySelector(
+              `[data-open-day="${sharedState.highlightDate}"]`
+            );
+            if (hCell && !hCell.querySelector("[data-sh-target-mark]")) {
+              hCell.classList.add("ring-2", "ring-[#D96B7B]");
+              const badge = document.createElement("span");
+              badge.setAttribute("data-sh-target-mark", "1");
+              badge.className =
+                "inline-block px-1.5 py-0.5 rounded-full bg-[#D96B7B] text-white text-[8.5px] font-extrabold ml-1";
+              badge.textContent = "🎯対象";
+              hCell.prepend(badge);
+            }
           }
 
           stage.querySelectorAll("[data-open-day]").forEach((el) => {
@@ -49211,11 +49222,13 @@
             money: "💰 お金",
             health: "🩺 体調",
           };
-          const kindBadge = kindLabelMap[it.kind] || "🌿 記録";
-          const photos = Array.isArray(it.photos) ? it.photos : [];
-          const memos = Array.isArray(it.memos) ? it.memos.filter(Boolean) : [];
-          const locList = it.location
-            ? String(it.location)
+          const kindBadge = kindLabelMap[item.kind] || "🌿 記録";
+          const photos = Array.isArray(item.photos) ? item.photos : [];
+          const memos = Array.isArray(item.memos)
+            ? item.memos.filter(Boolean)
+            : [];
+          const locList = item.location
+            ? String(item.location)
                 .split(/[・、,]/)
                 .map((s) => s.trim())
                 .filter(Boolean)
@@ -49268,23 +49281,23 @@
                       };
                     })
                     .filter(Boolean),
-                  it.title || "共有記録"
+                  item.title || "共有記録"
                 )
               : "";
 
           const moneyHtml =
-            it.money && Number(it.money.total) > 0
+            item.money && Number(item.money.total) > 0
               ? `<div class="p-2.5 rounded-2xl bg-pastel-butter/70 border border-amber-200 text-xs font-bold text-pastel-butterText">
                              💰 ${
-                               it.money.type === "income" ? "収入" : "支出"
+                               item.money.type === "income" ? "収入" : "支出"
                              } ${
                   window.formatYen
-                    ? window.formatYen(it.money.total)
-                    : it.money.total + "円"
+                    ? window.formatYen(item.money.total)
+                    : item.money.total + "円"
                 }
                              ${
-                               it.money.category
-                                 ? `（${escFn(it.money.category)}）`
+                               item.money.category
+                                 ? `（${escFn(item.money.category)}）`
                                  : ""
                              }
                            </div>`
@@ -49295,17 +49308,17 @@
                         <div class="flex items-center justify-between border-b border-cream-200 pb-2">
                           <div class="flex items-center gap-2 min-w-0">
                             ${renderAvatarHtml(
-                              it.authorName,
-                              it.authorAvatar,
+                              item.authorName,
+                              item.authorAvatar,
                               32
                             )}
                             <div class="min-w-0">
                               <div class="text-xs font-extrabold text-cream-800 truncate">${escFn(
-                                it.authorName || "メンバー"
+                                item.authorName || "メンバー"
                               )}</div>
                               <div class="text-[10.5px] text-cream-500">${kindBadge}・${escFn(
-            it.date || ""
-          )} ${escFn(it.time || "")}</div>
+            item.date || ""
+          )} ${escFn(item.time || "")}</div>
                             </div>
                           </div>
                           <button id="sd-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold shrink-0">✕</button>
@@ -49313,7 +49326,7 @@
 
                         <div class="bg-white rounded-2xl p-3 border border-cream-200 space-y-2">
                           <div class="text-sm font-extrabold text-cream-800 break-words whitespace-pre-wrap">${linkifySharedBlue(
-                            it.title || "共有記録"
+                            item.title || "共有記録"
                           )}</div>
                           ${
                             locList.length > 0
@@ -49359,11 +49372,11 @@
           document.getElementById("sd-close").onclick = () =>
             window.closeModal?.();
           document.getElementById("sd-edit").onclick = () => {
-            openSharedItemEditModal(gid, it.id);
+            openSharedItemEditModal(gid, item.id);
           };
           document.getElementById("sd-import").onclick = () => {
             window.closeModal?.();
-            importItemToMainApp(it);
+            importItemToMainApp(item);
           };
           modalRoot.querySelectorAll("[data-open-loc]").forEach((btn) => {
             btn.onclick = (e) => {
@@ -49378,14 +49391,6 @@
 
           if (typeof openPhotoLightboxModal === "function") {
             const imgs = Array.from(modalRoot.querySelectorAll("img"));
-            const gallery = imgs
-              .map((im) => ({
-                src: im.currentSrc || im.getAttribute("src") || "",
-                name: im.getAttribute("alt") || it.title || "写真",
-                date: it.date || "",
-              }))
-              .filter((x) => x.src);
-
             imgs.forEach((im) => {
               im.style.cursor = "zoom-in";
               im.addEventListener(
@@ -49411,8 +49416,8 @@
                         node.getAttribute("src") ||
                         node.dataset?.src ||
                         "",
-                      name: node.getAttribute("alt") || it.title || "写真",
-                      date: it.date || "",
+                      name: node.getAttribute("alt") || item.title || "写真",
+                      date: item.date || "",
                     }))
                     .filter((x) => x.src);
                   const startIdx = Math.max(
@@ -50391,6 +50396,7 @@
               sharedState.subTab = nextSub;
               sharedState.memberFilterId = "all";
               sharedState.highlightItemId = targetItemId;
+              sharedState.highlightDate = nextDate;
 
               if (nextDate) {
                 sharedState.focusDate = nextDate;
@@ -50405,9 +50411,14 @@
                     appSt.todoView.dateShowNoDate = false;
                   } else if (nextSub === "analytics" && appSt.analytics) {
                     appSt.analytics.tab = "all";
+                    appSt.analytics.prevPeriodBeforeJump =
+                      appSt.analytics.prevPeriodBeforeJump ||
+                      appSt.analytics.period ||
+                      "month";
                     appSt.analytics.period = "day";
                     appSt.analytics.baseDate = nextDate;
                     appSt.analytics.selectedDate = nextDate;
+                    appSt.analytics.filterCollapsed = false;
                   }
                 }
               }
@@ -50420,6 +50431,33 @@
                 infiniteCal.forceJump = true;
               }
               renderSharedAreaIfVisible();
+
+              if (nextSub === "analytics") {
+                setTimeout(() => {
+                  const stage = document.getElementById(
+                    "cream-shared-native-stage"
+                  );
+                  if (!stage || stage.dataset.shAnBackBound) return;
+                  stage.dataset.shAnBackBound = "1";
+                  const bar = document.createElement("div");
+                  bar.className =
+                    "mb-2 px-3 py-2 rounded-2xl bg-[#FDF2E3] border border-[#C99464] flex items-center justify-between gap-2 text-xs font-bold text-cream-800";
+                  bar.innerHTML =
+                    '<span>🎯 該当日の集計を表示中</span><button type="button" id="sh-an-back-all" class="px-2.5 py-1 rounded-xl bg-[#C99464] text-white text-[11px]">一覧（1ヶ月）へ戻る</button>';
+                  stage.prepend(bar);
+                  bar
+                    .querySelector("#sh-an-back-all")
+                    ?.addEventListener("click", () => {
+                      const st = getAppState()?.analytics;
+                      if (st) {
+                        st.selectedDate = "";
+                        st.period = st.prevPeriodBeforeJump || "month";
+                        st.prevPeriodBeforeJump = "";
+                      }
+                      renderSharedAreaIfVisible();
+                    });
+                }, 0);
+              }
             };
           });
 
