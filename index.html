@@ -22078,20 +22078,11 @@
               window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
             );
             const totalAll = !opts.isAllTab
-              ? isSharedNow
-                ? [
-                    ...(state.data.activityLogs || []),
-                    ...(state.data.moneyLogs || []),
-                    ...(state.data.schedules || []),
-                  ].filter((x) =>
-                    typeof getRecordAndPhotoLocations === "function"
-                      ? getRecordAndPhotoLocations(x).includes(loc)
-                      : getItemLocations(x).includes(loc)
-                  ).length
-                : typeof getLocationCountByName === "function"
+              ? typeof getLocationCountByName === "function"
                 ? getLocationCountByName(state.data.activityLogs, loc)
                 : 0
               : 0;
+
             const subCntHtml =
               totalAll > cnt
                 ? `<span class="text-[9.5px] text-cream-500"> (累計${totalAll}回)</span>`
@@ -24085,8 +24076,14 @@
         if (an.tab === "all") {
           const allHits = [];
 
+          const isSharedSnapNow = Boolean(
+            window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+          );
+          const inRangeSharedSafe = (d) =>
+            isSharedSnapNow && an.period === "all" ? true : inRange(d);
+
           (state.data.healthLogs || [])
-            .filter((h) => inRange(h.date))
+            .filter((h) => inRangeSharedSafe(h.date))
             .forEach((h) => {
               const mood = getMoodObj(h.mood);
               const hMeds = getHealthHeadacheMeds(h);
@@ -24126,7 +24123,7 @@
             });
 
           (state.data.moneyLogs || [])
-            .filter((m) => inRange(m.date))
+            .filter((m) => inRangeSharedSafe(m.date))
             .filter((m) => !m.photoSourceKey && !m.photoMetaSourceKey)
             .filter((m) =>
               matchesFavStarFilter(
@@ -24164,7 +24161,7 @@
             });
 
           (state.data.activityLogs || [])
-            .filter((a) => inRange(a.date))
+            .filter((a) => inRangeSharedSafe(a.date))
             .filter((a) =>
               matchesFavStarFilter(
                 a,
@@ -24249,16 +24246,16 @@
           };
 
           (state.data.activityLogs || [])
-            .filter((a) => inRange(a.date))
+            .filter((a) => inRangeSharedSafe(a.date))
             .forEach(addAllLoc);
           (state.data.moneyLogs || [])
-            .filter((m) => inRange(m.date))
+            .filter((m) => inRangeSharedSafe(m.date))
             .forEach(addAllLoc);
           (state.data.schedules || [])
-            .filter((s) => inRange(s.date))
+            .filter((s) => inRangeSharedSafe(s.date))
             .forEach(addAllLoc);
           (state.data.photoLogs || [])
-            .filter((p) => inRange(p.date))
+            .filter((p) => inRangeSharedSafe(p.date))
             .forEach(addAllLoc);
 
           const allLocEntries = Object.entries(allLocCounts).sort(
@@ -24266,10 +24263,10 @@
           );
 
           const expSum = (state.data.moneyLogs || [])
-            .filter((m) => inRange(m.date) && m.type === "expense")
+            .filter((m) => inRangeSharedSafe(m.date) && m.type === "expense")
             .reduce((s, m) => s + (Number(m.total) || 0), 0);
           const actMinSum = (state.data.activityLogs || [])
-            .filter((a) => inRange(a.date))
+            .filter((a) => inRangeSharedSafe(a.date))
             .reduce((s, a) => s + (Number(a.durationMinutes) || 0), 0);
 
           const byDayAll = new Map();
@@ -33593,13 +33590,18 @@
       }
 
       function renderAnalyticsView(container) {
-        window.CreamLifeSharedSpace?.exitSharedSnapshotMode?.();
-        if (
-          state.mainNav === "analytics" &&
-          typeof stripSharedItemsFromMainData === "function" &&
-          state?.data
-        ) {
-          stripSharedItemsFromMainData(state.data);
+        const isSharedSnapshot = Boolean(
+          window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+        );
+        if (!isSharedSnapshot) {
+          window.CreamLifeSharedSpace?.exitSharedSnapshotMode?.();
+          if (
+            state.mainNav === "analytics" &&
+            typeof stripSharedItemsFromMainData === "function" &&
+            state?.data
+          ) {
+            stripSharedItemsFromMainData(state.data);
+          }
         }
 
         const an = state.analytics || (state.analytics = {});
@@ -47539,6 +47541,27 @@
             );
             const locText = locArr.join("・");
 
+            // 共有投稿の photoMoneyEntries にも場所があれば合算対象にする
+            if (Array.isArray(it.photoMoneyEntries)) {
+              it.photoMoneyEntries.forEach((pm) => {
+                const pLocs = Array.isArray(pm?.locations)
+                  ? pm.locations
+                  : pm?.location
+                  ? [pm.location]
+                  : [];
+                pLocs.forEach((v) => {
+                  String(v || "")
+                    .split(/[・、,]/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .forEach((s) => {
+                      if (!locArr.includes(s)) locArr.push(s);
+                    });
+                });
+              });
+            }
+            const finalLocText = locArr.join("・");
+
             // 写真1枚ごとのお金も moneyLogs へ反映（記録集計・カレンダーで拾えるようにする）
             const hasItemMoney = Boolean(
               it.money && Number(it.money.total) > 0
@@ -47588,7 +47611,7 @@
                 it.title || "共有記録"
               }`,
 
-              location: locText,
+              location: finalLocText,
               locations: locArr,
               memos: Array.isArray(it.memos) ? it.memos : [],
 
@@ -48012,27 +48035,28 @@
             sharedState.memberFilterId = "all";
             enterSharedSnapshotMode(gData);
 
-            const prevAnalytics =
-              typeof state !== "undefined" && state.analytics
-                ? { ...state.analytics }
-                : null;
-            if (typeof state !== "undefined" && state.analytics) {
-              const latestSharedDate = (gData.items || [])
-                .map((x) => x && x.date)
-                .filter(Boolean)
-                .sort()
-                .pop();
-              state.analytics.tab = "all";
-              state.analytics.period = "all";
-              state.analytics.selectedDate = "";
-              if (latestSharedDate) {
-                state.analytics.baseDate = latestSharedDate;
+            if (typeof state !== "undefined") {
+              state.analytics = state.analytics || {};
+              if (!state.analytics._sharedInitialized) {
+                const latestSharedDate = (gData.items || [])
+                  .map((x) => x && x.date)
+                  .filter(Boolean)
+                  .sort()
+                  .pop();
+                state.analytics.tab = "all";
+                state.analytics.period = "all";
+                state.analytics.selectedDate = "";
+                state.analytics.locFolderId = "all";
+                state.analytics.expandedFolderId = "";
+                state.analytics.selectedPlaceName = "";
+                if (latestSharedDate) {
+                  state.analytics.baseDate = latestSharedDate;
+                }
+                state.analytics._sharedInitialized = true;
               }
             }
             renderAnalyticsView(calBody);
-            if (prevAnalytics && typeof state !== "undefined") {
-              state.analytics = prevAnalytics;
-            }
+            enterSharedSnapshotMode(gData);
           }
 
           state.focusDate = origFocus;
