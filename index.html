@@ -24441,6 +24441,26 @@
             .filter((p) => inRangeSharedSafe(p.date))
             .forEach(addAllLoc);
 
+          if (window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()) {
+            const gid = window.CreamLifeSharedSpace.state.activeGroupId;
+            const gData = gid && window.CreamLifeSharedSpace.state.cache?.[gid];
+            (gData?.items || []).forEach((it) => {
+              if (!it || it.hiddenFromSharedCalendar) return;
+              addAllLoc(it.location);
+              addAllLoc(it.locations);
+              (it.photos || []).forEach((p) => {
+                if (p && typeof p === "object") {
+                  addAllLoc(p.locations);
+                  addAllLoc(p.location);
+                }
+              });
+              (it.photoMoneyEntries || []).forEach((pm) => {
+                addAllLoc(pm?.locations);
+                addAllLoc(pm?.location);
+              });
+            });
+          }
+
           const allLocEntries = Object.entries(allLocCounts).sort(
             (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")
           );
@@ -45427,13 +45447,23 @@
             if (snap.exists) {
               const data = snap.data() || {};
               const cur = ensureGroupCache(gid);
-              const remoteItems = Array.isArray(data.items) ? data.items : null;
-              const nextItems =
-                remoteItems && remoteItems.length > 0
-                  ? remoteItems
-                  : Array.isArray(cur.items)
-                  ? cur.items
-                  : [];
+              const remoteItems = Array.isArray(data.items) ? data.items : [];
+              const curItems = Array.isArray(cur.items) ? cur.items : [];
+              const mergedMap = new Map();
+              curItems.forEach((it) => {
+                if (it && it.id) mergedMap.set(String(it.id), it);
+              });
+              remoteItems.forEach((it) => {
+                if (!it || !it.id) return;
+                const prev = mergedMap.get(String(it.id));
+                if (
+                  !prev ||
+                  (Number(it.updatedAt) || 0) >= (Number(prev.updatedAt) || 0)
+                ) {
+                  mergedMap.set(String(it.id), it);
+                }
+              });
+              const nextItems = Array.from(mergedMap.values());
               sharedState.cache[gid] = {
                 updatedAt: Number(data.updatedAt) || Date.now(),
                 members: { ...(cur.members || {}), ...(data.members || {}) },
@@ -48221,29 +48251,27 @@
             sub === "analytics" &&
             typeof renderAnalyticsView === "function"
           ) {
-            // 共有の記録集計では個人絞り込みが残らないようにし、スナップショットを明示維持
+            // 共有の記録集計では毎回スナップショット＆全期間・全フォルダを基準にする
             sharedState.memberFilterId = "all";
             enterSharedSnapshotMode(gData);
 
             if (typeof state !== "undefined") {
+              const latestSharedDate = (gData.items || [])
+                .map((x) => x && x.date)
+                .filter(Boolean)
+                .sort()
+                .pop();
               state.analytics = state.analytics || {};
-              if (!state.analytics._sharedInitialized) {
-                const latestSharedDate = (gData.items || [])
-                  .map((x) => x && x.date)
-                  .filter(Boolean)
-                  .sort()
-                  .pop();
-                state.analytics.tab = "all";
-                state.analytics.period = "all";
-                state.analytics.selectedDate = "";
-                state.analytics.locFolderId = "all";
-                state.analytics.expandedFolderId = "";
-                state.analytics.selectedPlaceName = "";
-                if (latestSharedDate) {
-                  state.analytics.baseDate = latestSharedDate;
-                }
-                state.analytics._sharedInitialized = true;
+              state.analytics.tab = "all";
+              state.analytics.period = "all";
+              state.analytics.selectedDate = "";
+              state.analytics.locFolderId = "all";
+              state.analytics.expandedFolderId = "";
+              state.analytics.selectedPlaceName = "";
+              if (latestSharedDate) {
+                state.analytics.baseDate = latestSharedDate;
               }
+              state.analytics._sharedInitialized = true;
             }
             renderAnalyticsView(calBody);
             enterSharedSnapshotMode(gData);
