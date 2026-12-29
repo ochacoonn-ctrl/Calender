@@ -8677,6 +8677,9 @@
           }
           // 写真タブ内の専用カレンダー（1ヶ月カレンダー）＆ 3ヶ月・1ヶ月タブの写真は拡大しない
           // タイムラインカード＆記録集計の全体タブ内の写真は、まずカード側で記録詳細を開くため拡大をスキップ
+          if (img.closest("[data-sh-open-member]")) {
+            return;
+          }
           if (
             img.closest(
               "[data-ph-cal], [data-photo-cal], [data-ph-month-cal], #ph-calendar, #photo-tab-calendar, #infinite-cal-wrap, [data-sh-card-open], #cream-shared-space-root, #an-results-area [data-an-edit]"
@@ -12447,11 +12450,17 @@
                   ? getRecordPhotoSrcList(rec)
                   : [];
 
+              const isSharedView =
+                Boolean(
+                  window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+                ) || state.mainNav === "search";
               if (
                 photos.length > 0 &&
                 typeof openAnalyticsRecordDetailModal === "function"
               ) {
-                openAnalyticsRecordDetailModal(kind, id, dStr);
+                openAnalyticsRecordDetailModal(kind, id, dStr, {
+                  allowSharedFallback: isSharedView,
+                });
               } else {
                 openEntryModal(kind, id, dStr);
               }
@@ -13368,23 +13377,31 @@
 
 
 
-                                                                                          <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-1.5">
                                                                                                                               <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${
                                                                                                                                 meta.icon
                                                                                                                               } ${
               meta.label
             }</span>
-                                                                                                                              ${
-                                                                                                                                Number(
-                                                                                                                                  a.durationMinutes
-                                                                                                                                ) >
-                                                                                                                                0
-                                                                                                                                  ? `<span class="text-sm font-bold">⏱ ${formatMinutes(
-                                                                                                                                      a.durationMinutes
-                                                                                                                                    )}</span>`
-                                                                                                                                  : ""
-                                                                                                                              }
+                                                                                                                              <div class="flex items-center gap-1.5 shrink-0">
+                                                                                                                                ${
+                                                                                                                                  Number(
+                                                                                                                                    a.durationMinutes
+                                                                                                                                  ) >
+                                                                                                                                  0
+                                                                                                                                    ? `<span class="text-sm font-bold">⏱ ${formatMinutes(
+                                                                                                                                        a.durationMinutes
+                                                                                                                                      )}</span>`
+                                                                                                                                    : ""
+                                                                                                                                }
+                                                                                                                                <button type="button" data-sheet-edit-btn="activity" data-sheet-id="${
+                                                                                                                                  a.id
+                                                                                                                                }" class="px-2 py-0.5 rounded-xl bg-white/75 text-cream-800 text-[10px] font-bold border border-cream-300/80 active:scale-95 transition">編集</button>
+                                                                                                                              </div>
                                                                                                                             </div>
+                                                                                                                            
+                                                                                                                            
+                                                                                                                            
                                                                                                                             ${
                                                                                                                               ab
                                                                                                                                 ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px]">${ab}</div>`
@@ -13719,6 +13736,16 @@
         root.querySelectorAll("[data-sheet-edit]").forEach((el) => {
           el.onclick = () =>
             openEntryModal(el.dataset.sheetEdit, el.dataset.sheetId, dateStr);
+        });
+        root.querySelectorAll("[data-sheet-edit-btn]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            openEntryModal(
+              btn.dataset.sheetEditBtn,
+              btn.dataset.sheetId,
+              dateStr
+            );
+          };
         });
       }
 
@@ -22047,10 +22074,24 @@
           filtered,
           rowsPerCol,
           ([loc, cnt]) => {
-            const totalAll =
-              !opts.isAllTab && typeof getLocationCountByName === "function"
+            const isSharedNow = Boolean(
+              window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+            );
+            const totalAll = !opts.isAllTab
+              ? isSharedNow
+                ? [
+                    ...(state.data.activityLogs || []),
+                    ...(state.data.moneyLogs || []),
+                    ...(state.data.schedules || []),
+                  ].filter((x) =>
+                    typeof getRecordAndPhotoLocations === "function"
+                      ? getRecordAndPhotoLocations(x).includes(loc)
+                      : getItemLocations(x).includes(loc)
+                  ).length
+                : typeof getLocationCountByName === "function"
                 ? getLocationCountByName(state.data.activityLogs, loc)
-                : 0;
+                : 0
+              : 0;
             const subCntHtml =
               totalAll > cnt
                 ? `<span class="text-[9.5px] text-cream-500"> (累計${totalAll}回)</span>`
@@ -26966,25 +27007,34 @@
         });
       }
 
+      function isSharedOriginRecord(rec) {
+        if (!rec || typeof rec !== "object") return false;
+        const id = String(rec.id || "");
+        const title = String(rec.title || "");
+        return (
+          id.startsWith("sh_") ||
+          Boolean(rec.sharedSourceId) ||
+          Boolean(rec.photoSourceKey) ||
+          Boolean(rec.photoMetaSourceKey) ||
+          title.startsWith("👤")
+        );
+      }
+
       function findRecordByKindAndId(kind, id) {
         if (!id) return null;
-        if (kind === "schedule") {
-          return (state.data.schedules || []).find((x) => x.id === id) || null;
-        }
-        if (kind === "todo") {
-          return (state.data.todos || []).find((x) => x.id === id) || null;
-        }
-        if (kind === "health") {
-          return (state.data.healthLogs || []).find((x) => x.id === id) || null;
-        }
-        if (kind === "money") {
-          return (state.data.moneyLogs || []).find((x) => x.id === id) || null;
-        }
-        if (kind === "activity") {
-          return (
-            (state.data.activityLogs || []).find((x) => x.id === id) || null
-          );
-        }
+        const allowShared = Boolean(
+          window.CreamLifeSharedSpace?.isSharedSnapshotActive?.()
+        );
+        const pick = (list) =>
+          (list || []).find(
+            (x) => x && x.id === id && (allowShared || !isSharedOriginRecord(x))
+          ) || null;
+
+        if (kind === "schedule") return pick(state.data.schedules);
+        if (kind === "todo") return pick(state.data.todos);
+        if (kind === "health") return pick(state.data.healthLogs);
+        if (kind === "money") return pick(state.data.moneyLogs);
+        if (kind === "activity") return pick(state.data.activityLogs);
         return null;
       }
 
@@ -27743,12 +27793,19 @@
                                                                                                         `;
       }
 
-      function openAnalyticsRecordDetailModal(kind, id, fallbackDate = "") {
+      function openAnalyticsRecordDetailModal(
+        kind,
+        id,
+        fallbackDate = "",
+        opts = {}
+      ) {
+        const allowSharedFallback = opts.allowSharedFallback === true;
         const shApi = window.CreamLifeSharedSpace;
-        const gid = shApi?.state?.activeGroupId;
+        const gid = allowSharedFallback ? shApi?.state?.activeGroupId : "";
         const gData = gid && shApi?.state?.cache?.[gid];
-        const sharedHit =
-          (gData?.items || []).find((x) => x && x.id === id) || null;
+        const sharedHit = allowSharedFallback
+          ? (gData?.items || []).find((x) => x && x.id === id) || null
+          : null;
 
         const rec =
           findRecordByKindAndId(kind, id) ||
@@ -44987,6 +45044,95 @@
           return (m && m.name) || "メンバー";
         }
 
+        function openMemberActionChooserModal({
+          memberId,
+          memberName,
+          avatarUrl,
+          onFilterMember,
+        }) {
+          const modalRoot = document.getElementById("modal-root");
+          if (!modalRoot) {
+            if (typeof onFilterMember === "function") onFilterMember();
+            return;
+          }
+          const safeName = memberName || "メンバー";
+          const initial = String(safeName).slice(0, 1) || "M";
+          const avatarHtml = avatarUrl
+            ? `<img src="${escFn(avatarUrl)}" alt="${escFn(
+                safeName
+              )}" class="w-16 h-16 rounded-full object-cover border-2 border-cream-300 bg-cream-50 shrink-0" />`
+            : `<div class="w-16 h-16 rounded-full bg-[#C99464] text-white text-2xl font-extrabold flex items-center justify-center shrink-0">${escFn(
+                initial
+              )}</div>`;
+
+          modalRoot.innerHTML = `
+            <div class="bg-cream-50 w-full max-w-[340px] rounded-3xl p-4 border-2 border-cream-300 shadow-2xl space-y-3" onclick="event.stopPropagation()">
+              <div class="flex items-center gap-3 pb-2 border-b border-cream-200">
+                ${avatarHtml}
+                <div class="min-w-0 flex-1">
+                  <div class="text-[10px] font-bold text-cream-500">メンバー操作</div>
+                  <div class="text-sm font-extrabold text-cream-800 truncate">${escFn(
+                    safeName
+                  )}</div>
+                </div>
+                <button id="mac-close" type="button" class="w-8 h-8 rounded-full bg-cream-200 font-bold shrink-0">✕</button>
+              </div>
+              <div class="space-y-2">
+                <button id="mac-zoom" type="button" class="w-full py-2.5 px-3 rounded-2xl bg-white border border-cream-300 text-xs font-extrabold text-cream-800 flex items-center justify-between active:scale-[0.99] transition">
+                  <span>🔍 アイコンを拡大で見る</span>
+                  <span class="text-cream-400">›</span>
+                </button>
+                <button id="mac-records" type="button" class="w-full py-2.5 px-3 rounded-2xl bg-[#4F83A8] text-white text-xs font-extrabold flex items-center justify-between active:scale-[0.99] transition">
+                  <span>👤 ${escFn(safeName)}の記録を表示</span>
+                  <span class="opacity-80">›</span>
+                </button>
+              </div>
+            </div>
+          `;
+          modalRoot.classList.remove("hidden");
+          modalRoot.classList.add("flex");
+          modalRoot.onclick = (e) => {
+            if (e.target === modalRoot) window.closeModal?.();
+          };
+          document.getElementById("mac-close").onclick = () =>
+            window.closeModal?.();
+          document.getElementById("mac-records").onclick = () => {
+            window.closeModal?.();
+            if (typeof onFilterMember === "function") onFilterMember();
+          };
+          document.getElementById("mac-zoom").onclick = () => {
+            window.closeModal?.();
+            if (
+              avatarUrl &&
+              typeof window.openPhotoLightboxModal === "function"
+            ) {
+              window.openPhotoLightboxModal(
+                [{ src: avatarUrl, name: `${safeName}のアイコン` }],
+                0
+              );
+              return;
+            }
+            modalRoot.innerHTML = `
+              <div class="bg-cream-50 w-full max-w-[300px] rounded-3xl p-5 border-2 border-cream-300 shadow-2xl flex flex-col items-center gap-3" onclick="event.stopPropagation()">
+                <div class="text-xs font-bold text-cream-600">${escFn(
+                  safeName
+                )}のアイコン</div>
+                <div class="w-36 h-36 rounded-full bg-[#C99464] text-white text-6xl font-extrabold flex items-center justify-center shadow-md">${escFn(
+                  initial
+                )}</div>
+                <button id="mac-zoom-close" type="button" class="w-full py-2 rounded-2xl bg-cream-200 text-xs font-bold text-cream-800">閉じる</button>
+              </div>
+            `;
+            modalRoot.classList.remove("hidden");
+            modalRoot.classList.add("flex");
+            modalRoot.onclick = (e) => {
+              if (e.target === modalRoot) window.closeModal?.();
+            };
+            document.getElementById("mac-zoom-close").onclick = () =>
+              window.closeModal?.();
+          };
+        }
+
         function openJointEditorsModal(groupId, itemId) {
           const gData = ensureGroupCache(groupId);
           const it = (gData.items || []).find((x) => x.id === itemId);
@@ -47368,16 +47514,30 @@
           getActiveFilteredItems(gData).forEach((it) => {
             if (!it || it.hiddenFromSharedCalendar) return;
 
-            const locText = String(it.location || "").trim();
-            const locArr = locText
-              ? locText
-                  .split(/[・、,]/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-              : [];
-
             // 写真個別の場所・メモ・お金だけを保持（記録全体の場所は全写真へコピーしない）
             const normPhotos = normalizeSharedPhotosKeepMeta(it.photos, "");
+
+            const photoLocs = normPhotos.flatMap((p) =>
+              Array.isArray(p?.locations)
+                ? p.locations
+                : p?.location
+                ? [p.location]
+                : []
+            );
+            const rawLocCandidates = [
+              it.location,
+              ...(Array.isArray(it.locations) ? it.locations : []),
+              ...photoLocs,
+            ];
+            const locArr = Array.from(
+              new Set(
+                rawLocCandidates
+                  .flatMap((v) => String(v || "").split(/[・、,]/))
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              )
+            );
+            const locText = locArr.join("・");
 
             // 写真1枚ごとのお金も moneyLogs へ反映（記録集計・カレンダーで拾えるようにする）
             const hasItemMoney = Boolean(
@@ -47848,6 +48008,10 @@
             sub === "analytics" &&
             typeof renderAnalyticsView === "function"
           ) {
+            // 共有の記録集計では個人絞り込みが残らないようにし、スナップショットを明示維持
+            sharedState.memberFilterId = "all";
+            enterSharedSnapshotMode(gData);
+
             const prevAnalytics =
               typeof state !== "undefined" && state.analytics
                 ? { ...state.analytics }
@@ -48536,8 +48700,11 @@
                       ts > seenAt &&
                       (!n.actorId || !myId || n.actorId !== myId);
                     const cardCls = isNew
-                      ? "bg-[#D9F99D] border-[#84CC16] text-[#365314]"
+                      ? ""
                       : "bg-pastel-butter/70 border-amber-200";
+                    const cardStyle = isNew
+                      ? "background-color:#D9F99D; border-color:#84CC16; color:#365314;"
+                      : "";
                     return `
                                                                         <button type="button" data-sh-notice-jump="${escFn(
                                                                           n.id ||
@@ -48545,10 +48712,11 @@
                                                                         )}" data-target-item="${escFn(
                       n.targetItemId || ""
                     )}" data-target-date="${escFn(n.targetDate || "")}"
+                                                                          style="${cardStyle}"
                                                                           class="w-full text-left p-2.5 rounded-2xl border text-xs active:scale-[0.99] transition ${cardCls}">
                                                                           ${
                                                                             isNew
-                                                                              ? '<span class="inline-block mr-1 px-1.5 py-0.5 rounded-full bg-[#65A30D] text-white text-[9px] font-extrabold">NEW</span>'
+                                                                              ? '<span style="background-color:#65A30D; color:#FFFFFF;" class="inline-block mr-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold">NEW</span>'
                                                                               : ""
                                                                           }
                                                                           <b>${escFn(
@@ -50300,13 +50468,38 @@
 
           root.querySelectorAll("[data-sh-open-member]").forEach((btn) => {
             btn.onclick = (e) => {
+              e.preventDefault();
               e.stopPropagation();
-              const mid = btn.dataset.shOpenMember || "all";
-              sharedState.memberFilterId = mid;
-              if (sharedState.subTab === "settings") {
-                sharedState.subTab = "calendar";
+              if (typeof e.stopImmediatePropagation === "function") {
+                e.stopImmediatePropagation();
               }
-              renderSharedAreaIfVisible();
+              const mid = btn.dataset.shOpenMember || "all";
+              const memberInfo = (mid && gData?.members?.[mid]) || null;
+              const imgEl = btn.querySelector("img");
+              const avatarUrl =
+                (imgEl && (imgEl.currentSrc || imgEl.getAttribute("src"))) ||
+                memberInfo?.avatarUrl ||
+                "";
+              const memberName =
+                memberInfo?.name ||
+                btn
+                  .closest("[data-sh-card-id]")
+                  ?.querySelector(".text-xs.font-extrabold")
+                  ?.textContent?.trim() ||
+                "メンバー";
+
+              openMemberActionChooserModal({
+                memberId: mid,
+                memberName,
+                avatarUrl,
+                onFilterMember: () => {
+                  sharedState.memberFilterId = mid;
+                  if (sharedState.subTab === "settings") {
+                    sharedState.subTab = "calendar";
+                  }
+                  renderSharedAreaIfVisible();
+                },
+              });
             };
           });
 
