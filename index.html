@@ -44742,6 +44742,8 @@
           }
         }
 
+        const SHARED_SEEN_KEY = "creamlife_shared_seen_v1";
+
         function loadLocalSharedState() {
           sharedState.groups = safeParse(
             localStorage.getItem(SHARED_GROUPS_KEY),
@@ -44754,6 +44756,12 @@
           );
           if (!sharedState.cache || typeof sharedState.cache !== "object")
             sharedState.cache = {};
+          const savedSeen = safeParse(
+            localStorage.getItem(SHARED_SEEN_KEY),
+            {}
+          );
+          sharedState.seenMeta =
+            savedSeen && typeof savedSeen === "object" ? savedSeen : {};
           const prof = safeParse(
             localStorage.getItem(SHARED_PROFILE_KEY),
             null
@@ -44788,6 +44796,10 @@
             localStorage.setItem(
               SHARED_PROFILE_KEY,
               JSON.stringify(sharedState.profile)
+            );
+            localStorage.setItem(
+              SHARED_SEEN_KEY,
+              JSON.stringify(sharedState.seenMeta || {})
             );
           } catch (_) {}
         }
@@ -48514,17 +48526,31 @@
           if (!gData) {
             bodyHtml = `<div class="text-xs text-cream-500 p-3 bg-white rounded-2xl border border-cream-200">共有グループIDを追加すると、ここにみんなのタイムラインが表示されます。</div>`;
           } else if (sub === "notices") {
+            const seenAt = Number(ensureSeenMeta(activeId).noticesAt || 0);
+            const myId = sharedState.profile.memberId;
             bodyHtml = (gData.announcements || []).length
               ? gData.announcements
-                  .map(
-                    (n) => `
+                  .map((n) => {
+                    const ts = Number(n.createdAt || n.updatedAt || 0);
+                    const isNew =
+                      ts > seenAt &&
+                      (!n.actorId || !myId || n.actorId !== myId);
+                    const cardCls = isNew
+                      ? "bg-[#D9F99D] border-[#84CC16] text-[#365314]"
+                      : "bg-pastel-butter/70 border-amber-200";
+                    return `
                                                                         <button type="button" data-sh-notice-jump="${escFn(
                                                                           n.id ||
                                                                             ""
                                                                         )}" data-target-item="${escFn(
                       n.targetItemId || ""
                     )}" data-target-date="${escFn(n.targetDate || "")}"
-                                                                          class="w-full text-left p-2.5 rounded-2xl bg-pastel-butter/70 border border-amber-200 text-xs active:scale-[0.99] transition">
+                                                                          class="w-full text-left p-2.5 rounded-2xl border text-xs active:scale-[0.99] transition ${cardCls}">
+                                                                          ${
+                                                                            isNew
+                                                                              ? '<span class="inline-block mr-1 px-1.5 py-0.5 rounded-full bg-[#65A30D] text-white text-[9px] font-extrabold">NEW</span>'
+                                                                              : ""
+                                                                          }
                                                                           <b>${escFn(
                                                                             n.actorName
                                                                           )}</b>：${escFn(
@@ -48535,8 +48561,8 @@
                                                                               ? `<span class="ml-1 text-[10px] underline text-[#A87544]">開く ›</span>`
                                                                               : ""
                                                                           }
-                                                                        </button>`
-                  )
+                                                                        </button>`;
+                  })
                   .join("")
               : `<div class="text-xs text-cream-400">お知らせはまだありません</div>`;
           } else if (sub === "board") {
@@ -50211,9 +50237,19 @@
           });
           root.querySelectorAll("[data-sh-sub]").forEach((btn) => {
             btn.onclick = () => {
+              const prevSub = sharedState.subTab;
               const nextSub = btn.dataset.shSub;
+              if (gid && gData) {
+                // お知らせから他のページへ移動した時に、未読を既読（黄色）へ確定
+                if (prevSub === "notices" && nextSub !== "notices") {
+                  markTabSeen(gid, gData, "notices");
+                }
+                // 掲示板は開いた時点で既読にして点滅を止める
+                if (nextSub === "board") {
+                  markTabSeen(gid, gData, "board");
+                }
+              }
               sharedState.subTab = nextSub;
-              if (gid && gData) markTabSeen(gid, gData, nextSub);
               renderSharedAreaIfVisible();
             };
           });
