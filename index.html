@@ -1994,6 +1994,60 @@
       #cream-shared-space-root [data-sh-card-id] > * {
         max-width: 100% !important;
       }
+
+      /* =========================================================================
+         カレンダー全記録：丸枠をやめて横幅いっぱい（3ヶ月・1ヶ月・4日・1日／大元・共有）
+         ========================================================================= */
+
+      /* 3ヶ月・1ヶ月タブ：セル内側の余白を最小化し、記録ブロックを横幅いっぱいに */
+      #infinite-cal-wrap [data-open-day] > .cell-scroll {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }
+      #infinite-cal-wrap
+        [data-open-day]
+        > .cell-scroll
+        > div[style*="background"],
+      #infinite-cal-wrap
+        [data-open-day]
+        > .cell-scroll
+        > div[style*="background-color"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        border-radius: 3px !important;
+        box-sizing: border-box !important;
+      }
+
+      /* 4日タブ（大元・共有共通）：丸枠解除＆横幅を列枠いっぱいに拡張 */
+      [data-cal-date] .grid-cols-4 > [data-cal-date] {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        overflow: visible !important;
+      }
+      [data-cal-date] [data-edit-type],
+      [data-cal-date] .cell-scroll[style*="max-height"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        border-radius: 3px !important;
+        box-sizing: border-box !important;
+      }
+
+      /* 1日タブ（大元・共有共通）：カード・バッジの丸枠を少し抑えて横幅を広く */
+      #main-content [data-edit-type],
+      #cream-shared-native-stage [data-edit-type] {
+        border-radius: 6px !important;
+      }
+
+      /* 共有カレンダー内の全記録ブロックにも丸枠解除・横幅拡張を適用 */
+      #cream-shared-native-stage [data-open-day] > .cell-scroll > div,
+      #cream-shared-native-stage [data-cal-date] [data-edit-type] {
+        border-radius: 3px !important;
+        max-width: 100% !important;
+      }
     </style>
   </head>
   <body>
@@ -14836,7 +14890,8 @@
         const dowLabels = ["日", "月", "火", "水", "木", "金", "土"];
         const rv = (state.routineView = state.routineView || {
           kind: "daily",
-          weekdays: [],
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          useDate: true,
           start: getTodayStr(),
           end: addDays(getTodayStr(), 14),
         });
@@ -14917,20 +14972,54 @@
                                                                                                 )}
                                                                                             </div>
 
-                                                                                            <div class="grid grid-cols-2 gap-1.5">
-                                                                                              <input id="tv-rt-start" type="date" value="${esc(
-                                                                                                rv.start ||
-                                                                                                  getTodayStr()
-                                                                                              )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
-                                                                                              <input id="tv-rt-end" type="date" value="${esc(
-                                                                                                rv.end ||
-                                                                                                  addDays(
-                                                                                                    getTodayStr(),
-                                                                                                    14
-                                                                                                  )
-                                                                                              )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+                                                                                            ${
+                                                                                              rv.kind ===
+                                                                                                "daily" ||
+                                                                                              rv.kind ===
+                                                                                                "weekly"
+                                                                                                ? `
+                                                                                              <div class="grid grid-cols-2 gap-1.5">
+                                                                                                <button type="button" data-tv-rt-usedate="1" class="py-1.5 rounded-xl text-[11px] font-bold border ${
+                                                                                                  rv.useDate !==
+                                                                                                  false
+                                                                                                    ? "bg-[#8BA88E] text-white border-[#8BA88E]"
+                                                                                                    : "bg-white text-cream-700 border-cream-200"
+                                                                                                }">📅 日付指定あり</button>
+                                                                                                <button type="button" data-tv-rt-usedate="0" class="py-1.5 rounded-xl text-[11px] font-bold border ${
+                                                                                                  rv.useDate ===
+                                                                                                  false
+                                                                                                    ? "bg-[#C99464] text-white border-[#C99464]"
+                                                                                                    : "bg-white text-cream-700 border-cream-200"
+                                                                                                }">🚫 日付なし</button>
+                                                                                              </div>
+                                                                                            `
+                                                                                                : ""
+                                                                                            }
+                                                                                            ${
+                                                                                              rv.kind ===
+                                                                                                "range" ||
+                                                                                              rv.useDate !==
+                                                                                                false
+                                                                                                ? `
+                                                                                              <div class="grid grid-cols-2 gap-1.5">
+                                                                                                <input id="tv-rt-start" type="date" value="${esc(
+                                                                                                  rv.start ||
+                                                                                                    getTodayStr()
+                                                                                                )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+                                                                                                <input id="tv-rt-end" type="date" value="${esc(
+                                                                                                  rv.end ||
+                                                                                                    addDays(
+                                                                                                      getTodayStr(),
+                                                                                                      14
+                                                                                                    )
+                                                                                                )}" class="px-2.5 py-1.5 rounded-xl bg-cream-50 border border-cream-200 text-xs" />
+                                                                                              </div>
+                                                                                            `
+                                                                                                : ""
+                                                                                            }
+                                                                                            
+                                                                                            
                                                                                             </div>
-                                                                                          </div>
 
                                                                                           <div class="space-y-2">
                                                                                             ${
@@ -15004,7 +15093,25 @@
             rv.kind = btn.dataset.tvRtKind;
             if (rv.kind === "daily") {
               rv.weekdays = [0, 1, 2, 3, 4, 5, 6];
+              showToast("毎日ルーティンに切り替えました（全曜日ON）");
+            } else if (rv.kind === "weekly") {
+              rv.weekdays = [];
+              showToast("曜日指定に切り替えました（全曜日OFF）");
+            } else {
+              showToast("期間指定に切り替えました");
             }
+            renderTodoRoutinePanelHtml(area);
+          };
+        });
+
+        area.querySelectorAll("[data-tv-rt-usedate]").forEach((btn) => {
+          btn.onclick = () => {
+            rv.useDate = btn.dataset.tvRtUsedate === "1";
+            showToast(
+              rv.useDate
+                ? "日付指定ありに切り替えました"
+                : "日付なしに切り替えました"
+            );
             renderTodoRoutinePanelHtml(area);
           };
         });
@@ -15038,11 +15145,12 @@
             if (rv.kind === "weekly" && weekdays.length === 0) {
               return showToast("曜日を1つ以上選んでください", "error");
             }
+            const useDate = rv.kind === "range" || rv.useDate !== false;
             startRoutineTodoEntry({
               scheduleType: rv.kind || "daily",
               weekdays,
-              rangeStart: start,
-              rangeEnd: end,
+              rangeStart: useDate ? start : "",
+              rangeEnd: useDate ? end : "",
             });
           };
         }
@@ -15634,12 +15742,24 @@
           return hay.includes(q);
         };
 
-        const todayStr = getTodayStr();
+        const todayStr = getTodayStr(); // ルーティンごとに「今日以降で1番直近の日付（1件）」だけを求める
+        const nearestFutureRoutineDate = new Map();
+        (state.data.todos || []).forEach((t) => {
+          if (!t || !t.routineId) return;
+          const d = t.date || t.startDate || "";
+          if (!d || d < todayStr) return;
+          const prev = nearestFutureRoutineDate.get(t.routineId);
+          if (!prev || d < prev) {
+            nearestFutureRoutineDate.set(t.routineId, d);
+          }
+        });
+
         let filtered = (state.data.todos || []).filter((t) => {
           if (!matchQ(t) || !isTodoInRange(t, tv)) return false;
-          if (t && t.routineId && Number(t.status) !== 2) {
+          if (t && t.routineId) {
             const d = t.date || t.startDate || "";
-            if (d && d > todayStr) return false;
+            const nearest = nearestFutureRoutineDate.get(t.routineId); // 今日より未来のルーティンは、1番直近のものだけ表示し、それ以降は隠す
+            if (d && d > todayStr && nearest && d > nearest) return false;
           }
           return true;
         });
@@ -16765,10 +16885,25 @@
 
         container.querySelectorAll("[data-tv-mode]").forEach((btn) => {
           btn.onclick = () => {
-            state.todoView.mode = btn.dataset.tvMode;
+            const nextMode = btn.dataset.tvMode;
+            if (nextMode === "routine") {
+              const turningOff = state.todoView.mode === "routine";
+              state.todoView.mode = turningOff ? "all" : "routine";
+              showToast(
+                turningOff
+                  ? "ルーティンボタンをオフにしました"
+                  : "ルーティンボタンに切り替えました"
+              );
+            } else {
+              if (state.todoView.mode === "routine") {
+                showToast("ルーティンボタンをオフにしました");
+              }
+              state.todoView.mode = nextMode;
+            }
             renderTodoView(container);
           };
         });
+
         const toggleFilterBtn = document.getElementById("tv-toggle-filter");
         if (toggleFilterBtn) {
           toggleFilterBtn.onclick = () => {
