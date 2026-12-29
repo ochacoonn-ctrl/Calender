@@ -8879,7 +8879,15 @@
                 `<span class="font-bold">${linkifyTextHtml(s.title)}</span>`
               );
 
-            if (ov.location && s.location) lines.push(`📍${esc(s.location)}`);
+            if (ov.location && s.location) {
+              lines.push(
+                `<button type="button" data-open-loc="${esc(
+                  s.location
+                )}" class="underline decoration-dotted font-bold">📍${esc(
+                  s.location
+                )}</button>`
+              );
+            }
             (s.memos || []).forEach((m, idx) => {
               if (m && ov.memoShows && ov.memoShows[idx])
                 lines.push(`📝${linkifyTextHtml(m)}`);
@@ -9734,9 +9742,11 @@
 
       ${
         s.location
-          ? `<div class="text-[9px] mt-0.5 opacity-95 break-words">📍${esc(
+          ? `<div class="text-[9px] mt-0.5 opacity-95 break-words"><button type="button" data-open-loc="${esc(
               s.location
-            )}</div>`
+            )}" class="underline decoration-dotted font-bold text-left">📍${esc(
+              s.location
+            )}</button></div>`
           : ""
       }
                                                                                                                 ${(
@@ -11219,29 +11229,25 @@
                                                                                                                           )}</div>
                                                                                                                           ${
                                                                                                                             s.location
-                                                                                                                              ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
+                                                                                                                              ? `<div class="text-xs mt-0.5 opacity-95"><button type="button" data-open-loc="${esc(
                                                                                                                                   s.location
-                                                                                                                                )}</div>`
+                                                                                                                                )}" class="underline decoration-dotted font-bold text-left">📍 ${esc(
+                                                                                                                                  s.location
+                                                                                                                                )}</button></div>`
                                                                                                                               : ""
                                                                                                                           }
-                                                                                                                          ${(
-                                                                                                                            s.memos ||
-                                                                                                                            []
-                                                                                                                          )
-                                                                                                                            .filter(
-                                                                                                                              Boolean
-                                                                                                                            )
-                                                                                                                            .map(
-                                                                                                                              (
-                                                                                                                                m
-                                                                                                                              ) =>
-                                                                                                                                `<div class="text-xs mt-1.5 leading-relaxed bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
-                                                                                                                                  m
-                                                                                                                                )}</div>`
-                                                                                                                            )
-                                                                                                                            .join(
-                                                                                                                              ""
-                                                                                                                            )}
+      
+      
+      
+      ${(s.memos || [])
+        .filter(Boolean)
+        .map(
+          (m) =>
+            `<div class="text-xs mt-1.5 leading-relaxed bg-black/20 rounded-xl px-2.5 py-1.5 break-words whitespace-pre-wrap">📝 ${linkifyTextHtml(
+              m
+            )}</div>`
+        )
+        .join("")}
                                                                                                                             ${
                                                                                                                               getRecordPhotoSrcList(
                                                                                                                                 s
@@ -12782,29 +12788,24 @@
                                                                                                                             )}</div>
                                                                                                                             ${
                                                                                                                               s.location
-                                                                                                                                ? `<div class="text-xs mt-0.5 opacity-95">📍 ${esc(
+                                                                                                                                ? `<div class="text-xs mt-0.5 opacity-95"><button type="button" data-open-loc="${esc(
                                                                                                                                     s.location
-                                                                                                                                  )}</div>`
+                                                                                                                                  )}" class="underline decoration-dotted font-bold text-left">📍 ${esc(
+                                                                                                                                    s.location
+                                                                                                                                  )}</button></div>`
                                                                                                                                 : ""
                                                                                                                             }
-                                                                                                                            ${(
-                                                                                                                              s.memos ||
-                                                                                                                              []
-                                                                                                                            )
-                                                                                                                              .filter(
-                                                                                                                                Boolean
-                                                                                                                              )
-                                                                                                                              .map(
-                                                                                                                                (
-                                                                                                                                  m
-                                                                                                                                ) =>
-                                                                                                                                  `<div class="text-xs mt-1 bg-black/20 rounded-xl px-2.5 py-1.5 break-words">📝 ${linkifyTextHtml(
-                                                                                                                                    m
-                                                                                                                                  )}</div>`
-                                                                                                                              )
-                                                                                                                              .join(
-                                                                                                                                ""
-                                                                                                                              )}
+      
+      
+      ${(s.memos || [])
+        .filter(Boolean)
+        .map(
+          (m) =>
+            `<div class="text-xs mt-1 bg-black/20 rounded-xl px-2.5 py-1.5 break-words">📝 ${linkifyTextHtml(
+              m
+            )}</div>`
+        )
+        .join("")}
                                                                                                                             ${
                                                                                                                               typeof renderSheetCardPhotosHtml ===
                                                                                                                               "function"
@@ -14747,45 +14748,82 @@
         const today = getTodayStr();
         let added = 0;
 
-        for (let offset = 0; offset <= daysAhead; offset++) {
-          const dStr = addDays(today, offset);
-          const dow = parseDateStr(dStr).getDay();
-
-          routines.forEach((rt) => {
-            if (!rt || rt.active === false) return;
-            const kind = rt.scheduleType || "daily";
-            let match = false;
-            if (kind === "daily") match = true;
-            else if (kind === "weekly") {
-              match = Array.isArray(rt.weekdays) && rt.weekdays.includes(dow);
+        const getNextRoutineDate = (rt, fromDate) => {
+          const kind = rt.scheduleType || "daily";
+          const dows =
+            kind === "daily"
+              ? [0, 1, 2, 3, 4, 5, 6]
+              : Array.isArray(rt.weekdays)
+              ? rt.weekdays.map(Number)
+              : [];
+          for (let offset = 0; offset <= Math.max(daysAhead, 365); offset++) {
+            const dStr = addDays(fromDate, offset);
+            const dow = parseDateStr(dStr).getDay();
+            if (kind === "daily") return dStr;
+            if (kind === "weekly") {
+              const s = rt.rangeStart || "";
+              const e = rt.rangeEnd || "";
+              if (s && dStr < s) continue;
+              if (e && dStr > e) return "";
+              if (dows.includes(dow)) return dStr;
             } else if (kind === "range") {
-              match =
-                dStr >= (rt.rangeStart || today) &&
-                dStr <= (rt.rangeEnd || today);
+              const s = rt.rangeStart || today;
+              const e = rt.rangeEnd || s;
+              if (
+                dStr >= s &&
+                dStr <= e &&
+                (dows.length === 0 || dows.includes(dow))
+              ) {
+                return dStr;
+              }
             }
-            if (!match) return;
+          }
+          return "";
+        };
 
-            const key = `${rt.id}_${dStr}`;
-            if (existingKeys.has(key)) return;
-            existingKeys.add(key);
-
-            const tpl = rt.todoTemplate || {};
-            state.data.todos.push({
-              ...JSON.parse(JSON.stringify(tpl)),
-              id: uid(),
-              date: dStr,
-              startDate: dStr,
-              endDate: "",
-              status: 0,
-              completedDate: "",
-              completedTime: "",
-              syncCalendar: tpl.syncCalendar !== false,
-              routineId: rt.id,
-              routineGeneratedKey: key,
-            });
-            added++;
+        routines.forEach((rt) => {
+          if (!rt || rt.active === false) return;
+          const rtTodos = state.data.todos.filter(
+            (t) => t && t.routineId === rt.id
+          );
+          // 未完了（status !== 2）かつまだ過ぎていない分があるなら、次のルーティンは作らない
+          const hasActiveOrPending = rtTodos.some((t) => {
+            if (Number(t.status) === 2) return false;
+            const d = t.date || t.startDate || "";
+            return !d || d >= today;
           });
-        }
+          if (hasActiveOrPending) return;
+
+          const latestDate = rtTodos
+            .map((t) => t.completedDate || t.date || t.startDate || "")
+            .filter(Boolean)
+            .sort()
+            .pop();
+          const searchFrom =
+            latestDate && latestDate >= today ? addDays(latestDate, 1) : today;
+          const targetDate = getNextRoutineDate(rt, searchFrom);
+          if (!targetDate) return;
+
+          const key = `${rt.id}_${targetDate}`;
+          if (existingKeys.has(key)) return;
+          existingKeys.add(key);
+
+          const tpl = rt.todoTemplate || {};
+          state.data.todos.push({
+            ...JSON.parse(JSON.stringify(tpl)),
+            id: uid(),
+            date: targetDate,
+            startDate: targetDate,
+            endDate: "",
+            status: 0,
+            completedDate: "",
+            completedTime: "",
+            syncCalendar: tpl.syncCalendar !== false,
+            routineId: rt.id,
+            routineGeneratedKey: key,
+          });
+          added++;
+        });
 
         if (added > 0) saveAppData(state.data);
         return added;
@@ -14964,9 +15002,13 @@
         area.querySelectorAll("[data-tv-rt-kind]").forEach((btn) => {
           btn.onclick = () => {
             rv.kind = btn.dataset.tvRtKind;
+            if (rv.kind === "daily") {
+              rv.weekdays = [0, 1, 2, 3, 4, 5, 6];
+            }
             renderTodoRoutinePanelHtml(area);
           };
         });
+
         area.querySelectorAll("[data-tv-rt-dow]").forEach((btn) => {
           btn.onclick = () => {
             rv.kind = "weekly";
@@ -15592,9 +15634,15 @@
           return hay.includes(q);
         };
 
-        let filtered = (state.data.todos || []).filter(
-          (t) => matchQ(t) && isTodoInRange(t, tv)
-        );
+        const todayStr = getTodayStr();
+        let filtered = (state.data.todos || []).filter((t) => {
+          if (!matchQ(t) || !isTodoInRange(t, tv)) return false;
+          if (t && t.routineId && Number(t.status) !== 2) {
+            const d = t.date || t.startDate || "";
+            if (d && d > todayStr) return false;
+          }
+          return true;
+        });
         if (tv.onlyPinned) {
           filtered = filtered.filter((t) => Boolean(t.pinned));
         }
@@ -47513,7 +47561,14 @@
             photoLogs = [],
             daySlots = {};
 
-          getActiveFilteredItems(gData).forEach((it) => {
+          const baseItems =
+            sharedState.subTab === "analytics"
+              ? Array.isArray(gData?.items)
+                ? gData.items
+                : []
+              : getActiveFilteredItems(gData);
+
+          baseItems.forEach((it) => {
             if (!it || it.hiddenFromSharedCalendar) return;
 
             // 写真個別の場所・メモ・お金だけを保持（記録全体の場所は全写真へコピーしない）
@@ -48057,6 +48112,41 @@
             }
             renderAnalyticsView(calBody);
             enterSharedSnapshotMode(gData);
+
+            // 他人の投稿の場所も「場所一覧」へ漏れないように合算
+            const extraLocCounts = new Map();
+            const addLoc = (raw) => {
+              if (!raw) return;
+              const arr = Array.isArray(raw) ? raw : [raw];
+              arr.forEach((v) => {
+                String(v || "")
+                  .split(/[・、,]/)
+                  .map((x) => x.trim())
+                  .filter(Boolean)
+                  .forEach((loc) => {
+                    extraLocCounts.set(loc, (extraLocCounts.get(loc) || 0) + 1);
+                  });
+              });
+            };
+            (gData.items || []).forEach((it) => {
+              if (!it || it.hiddenFromSharedCalendar) return;
+              addLoc(it.location);
+              addLoc(it.locations);
+              (it.photos || []).forEach((p) => {
+                if (p && typeof p === "object") {
+                  addLoc(p.locations);
+                  addLoc(p.location);
+                }
+              });
+            });
+            if (extraLocCounts.size > 0 && calBody) {
+              calBody.querySelectorAll("[data-open-loc]").forEach((el) => {
+                const loc = el.dataset.openLoc;
+                if (loc && extraLocCounts.has(loc)) {
+                  el.dataset.shExtraLocCount = String(extraLocCounts.get(loc));
+                }
+              });
+            }
           }
 
           state.focusDate = origFocus;
