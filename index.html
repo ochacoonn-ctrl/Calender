@@ -32509,9 +32509,10 @@
           const safeHref = esc(href);
           const safeLabel = esc(rawUrl);
 
-          html += `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="underline font-bold text-[#2B6CB0] break-all">🔗${safeLabel}</a>${esc(
-            trailing
-          )}`;
+          const shortLabel = formatShortUrlLabel(rawUrl);
+          html += `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" title="${safeLabel}" onclick="event.stopPropagation()" class="underline font-bold text-[#2B6CB0] break-all">🔗${esc(
+            shortLabel
+          )}</a>${esc(trailing)}`;
           lastIndex = urlRegex.lastIndex;
         }
 
@@ -37192,8 +37193,8 @@
             },
             countdownEnabled: false,
             countdownLabel: "",
-            todoCategory: todoCats[0] || "やること",
-            todoCategories: todoCats[0] ? [todoCats[0]] : [],
+            todoCategory: "",
+            todoCategories: [],
             todoIsWatchlist: false,
             todoWatchFolder: "気になる",
             todoPayment: {
@@ -38310,8 +38311,7 @@
               const i = form.todoCategories.indexOf(c);
               if (i >= 0) form.todoCategories.splice(i, 1);
               else form.todoCategories.push(c);
-              form.todoCategory =
-                form.todoCategories[0] || todoCats[0] || "やること";
+              form.todoCategory = form.todoCategories[0] || "";
               redrawFn();
             };
           });
@@ -39168,6 +39168,11 @@
                                                                                                                         <button type="button" id="f-go-todo-settings" class="text-[10px] font-bold text-[#A87544] underline">編集</button>
                                                                                                                       </div>
                                                                                                                       <select id="f-todo-cat" class="w-full px-2.5 py-2 rounded-2xl bg-white border border-cream-200 text-xs font-bold">
+                                                                                                                        <option value="" ${
+                                                                                                                          !form.todoCategory
+                                                                                                                            ? "selected"
+                                                                                                                            : ""
+                                                                                                                        }>（選択なし）</option>
                                                                                                                         ${todoCats
                                                                                                                           .map(
                                                                                                                             (
@@ -41383,6 +41388,7 @@
               syncInputs();
               openDatePicker(form.date || getTodayStr(), (d) => {
                 form.date = d;
+                form.startDate = d;
                 drawModal();
               });
             };
@@ -42686,7 +42692,7 @@
                   ? [""]
                   : Array.isArray(form.multiDates) && form.multiDates.length > 0
                   ? Array.from(new Set(form.multiDates)).sort()
-                  : [form.startDate || form.date || getTodayStr()];
+                  : [form.date || form.startDate || getTodayStr()];
 
                 const pendingWatchDraft =
                   !isEdit && state && state._pendingWatchlistDraft
@@ -44763,6 +44769,30 @@
         if (label) label.textContent = "記録する";
       }
 
+      function formatShortUrlLabel(rawUrl, maxLen = 28) {
+        const clean = String(rawUrl || "").trim();
+        if (!clean) return "";
+        try {
+          const parsed = new URL(
+            /^https?:\/\//i.test(clean) ? clean : `https://${clean}`
+          );
+          const host = parsed.hostname.replace(/^www\./i, "");
+          const path =
+            parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+          const combined = `${host}${path}`;
+          if (combined.length <= maxLen) return combined;
+          const tail = path.split("/").filter(Boolean).pop() || "";
+          if (tail && host.length + tail.length + 4 <= maxLen) {
+            return `${host}/…/${tail}`;
+          }
+          return `${host}/…`;
+        } catch (_) {
+          return clean.length > maxLen
+            ? `${clean.slice(0, maxLen - 1)}…`
+            : clean;
+        }
+      }
+
       function extractUrlsFromText(rawText) {
         const matches =
           String(rawText || "").match(/(?:https?:\/\/|www\.)[^\s<>"']+/gi) ||
@@ -44804,8 +44834,10 @@
             (u) =>
               `<a href="${esc(
                 u.href
-              )}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-[10.5px] underline font-bold text-[#2B6CB0] break-all">🔗 ${esc(
+              )}" target="_blank" rel="noopener noreferrer" title="${esc(
                 u.label
+              )}" onclick="event.stopPropagation()" class="text-[10.5px] underline font-bold text-[#2B6CB0] break-all">🔗 ${esc(
+                formatShortUrlLabel(u.label)
               )}を開く</a>`
           )
           .join("");
@@ -48342,8 +48374,9 @@
             }
 
             // 他人の投稿の場所も「場所一覧」へ漏れないように合算
+            // 共有の記録集計：他メンバーの予定・記録・写真・photoMoneyEntries の場所を漏れなく合算
             const extraLocCounts = new Map();
-            const addLoc = (raw) => {
+            const addLocTokens = (raw) => {
               if (!raw) return;
               const arr = Array.isArray(raw) ? raw : [raw];
               arr.forEach((v) => {
@@ -48356,24 +48389,55 @@
                   });
               });
             };
+
             (gData.items || []).forEach((it) => {
               if (!it || it.hiddenFromSharedCalendar) return;
-              addLoc(it.location);
-              addLoc(it.locations);
+              addLocTokens(it.location);
+              addLocTokens(it.locations);
               (it.photos || []).forEach((p) => {
                 if (p && typeof p === "object") {
-                  addLoc(p.locations);
-                  addLoc(p.location);
+                  addLocTokens(p.locations);
+                  addLocTokens(p.location);
                 }
+              });
+              (it.photoMoneyEntries || []).forEach((pm) => {
+                addLocTokens(pm?.locations);
+                addLocTokens(pm?.location);
               });
             });
+
             if (extraLocCounts.size > 0 && calBody) {
-              calBody.querySelectorAll("[data-open-loc]").forEach((el) => {
-                const loc = el.dataset.openLoc;
-                if (loc && extraLocCounts.has(loc)) {
-                  el.dataset.shExtraLocCount = String(extraLocCounts.get(loc));
+              // 場所一覧の件数表示を共有グループ全体の合算値で補強（0件落ち防止）
+              const placeSummaryTitle = calBody.querySelector(
+                "#an-results-area .text-\\[11px\\].font-bold.text-cream-700"
+              );
+              const placeRow = calBody.querySelector(
+                "#an-results-area [data-open-loc]"
+              )?.parentElement?.parentElement;
+              if (placeRow) {
+                const existingLocs = new Set(
+                  Array.from(placeRow.querySelectorAll("[data-open-loc]")).map(
+                    (el) => el.dataset.openLoc
+                  )
+                );
+                extraLocCounts.forEach((cnt, loc) => {
+                  if (existingLocs.has(loc)) return;
+                  const btn = document.createElement("button");
+                  btn.type = "button";
+                  btn.dataset.openLoc = loc;
+                  btn.className =
+                    "px-2.5 py-1 rounded-xl border text-[10.5px] font-bold shadow-2xs cursor-pointer active:scale-95 transition whitespace-nowrap text-left bg-white border-cream-300 text-cream-800";
+                  btn.innerHTML = `📍${escFn(
+                    loc
+                  )} <span class="text-[#A87544]">${cnt}回</span>`;
+                  placeRow.appendChild(btn);
+                });
+                if (placeSummaryTitle) {
+                  const totalPlaces =
+                    placeRow.querySelectorAll("[data-open-loc]").length;
+                  placeSummaryTitle.textContent = `📍 場所一覧（${totalPlaces}箇所）`;
                 }
-              });
+              }
             }
           }
 
