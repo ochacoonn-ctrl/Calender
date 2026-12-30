@@ -2048,6 +2048,30 @@
         border-radius: 3px !important;
         max-width: 100% !important;
       }
+
+      /* 共有タブ表示中：外側の p-3 余白を解除して、カレンダー・記録集計を大元と同じ横幅にする */
+      #main-content > div:has(#cream-shared-space-root:not(.hidden)) {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        padding-top: 8px !important;
+      }
+      #cream-search-top-switcher,
+      #cream-shared-space-root > *:not(#cream-shared-native-stage) {
+        margin-left: 0.75rem;
+        margin-right: 0.75rem;
+      }
+      #cream-shared-native-stage,
+      #cream-shared-cal-body {
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      #cream-shared-native-stage .sh-sticky-caltabs {
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+      }
     </style>
   </head>
   <body>
@@ -45837,6 +45861,26 @@
           }
         }
 
+        const NOTICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+        function isMainTodoNotice(n) {
+          if (!n || typeof n !== "object") return true;
+          if (n.fromMainTodo || n.source === "main_todo") return true;
+          return /ToDoを(完了|進行中|未着手)/.test(String(n.text || ""));
+        }
+
+        function pruneAndCleanNotices(gData) {
+          if (!gData || !Array.isArray(gData.announcements)) return;
+          const cutoff = Date.now() - NOTICE_TTL_MS;
+          gData.announcements = gData.announcements.filter((n) => {
+            if (!n || isMainTodoNotice(n)) return false;
+            const ts = Number(n.createdAt || n.updatedAt || 0);
+            return ts > 0 && ts >= cutoff;
+          });
+        }
+
+        // ← この下に既存の function pushNotice(gData, text, meta = {}) { があります
+
         function pushNotice(gData, text, meta = {}) {
           if (!gData) return;
           if (meta && (meta.skipSharedNotice || meta.fromMainTodo)) return;
@@ -47562,12 +47606,16 @@
           const now = Date.now();
           if (tabName === "notices") {
             const maxNoticeTs = Math.max(
-              now,
+              0,
               ...(gData.announcements || []).map((n) =>
                 Number(n?.createdAt || n?.updatedAt || 0)
               )
             );
-            seen.noticesAt = Math.max(Number(seen.noticesAt || 0), maxNoticeTs);
+            // 未来の時刻で固定されないよう、表示中の通知の最新時刻までを既読にする
+            seen.noticesAt = Math.max(
+              Number(seen.noticesAt || 0),
+              maxNoticeTs || now
+            );
             sharedState.flashSeenNoticeGroupId = groupId;
             setTimeout(() => {
               if (sharedState.flashSeenNoticeGroupId === groupId) {
@@ -48984,23 +49032,30 @@
           if (!gData) {
             bodyHtml = `<div class="text-xs text-cream-500 p-3 bg-white rounded-2xl border border-cream-200">共有グループIDを追加すると、ここにみんなのタイムラインが表示されます。</div>`;
           } else if (sub === "notices") {
+            pruneAndCleanNotices(gData);
             const seenAt = Number(ensureSeenMeta(activeId).noticesAt || 0);
             const myId = sharedState.profile.memberId;
-            const visibleNotices = (gData.announcements || []).filter((n) => {
-              if (!n || typeof n !== "object") return false;
-              const txt = String(n.text || "");
-              // 大元のToDoステータス操作（進行中/完了/未着手）を共有お知らせから除外
-              if (n.fromMainTodo || n.source === "main_todo") return false;
-              if (/ToDoを(完了|進行中|未着手)/.test(txt)) return false;
-              return true;
-            });
-            bodyHtml = visibleNotices.length
+            const visibleNotices = Array.isArray(gData.announcements)
+              ? gData.announcements
+              : [];
+
+            const toolbarHtml = `
+              <div class="flex items-center justify-between gap-2 mb-2 px-1">
+                <span class="text-[10.5px] font-bold text-cream-600">30日経過で自動削除（${visibleNotices.length}件）</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="sh-notice-prune-todo" class="px-2.5 py-1 rounded-xl bg-cream-200 text-cream-800 text-[10.5px] font-bold">ToDo履歴整理</button>
+                  <button type="button" id="sh-notice-clear-all" class="px-2.5 py-1 rounded-xl bg-pastel-rose text-pastel-roseText text-[10.5px] font-bold">全削除</button>
+                </div>
+              </div>
+            `;
+
+            const listHtml = visibleNotices.length
               ? visibleNotices
                   .map((n) => {
-                    const ts = Number(n.createdAt || n.updatedAt || 0);
-                    const isNew =
-                      ts > seenAt &&
-                      (!n.actorId || !myId || n.actorId !== myId);
+                    const ts = Number(n?.createdAt || n?.updatedAt || 0);
+                    const isOtherActor =
+                      !n?.actorId || !myId || n.actorId !== myId;
+                    const isNew = isOtherActor && ts > seenAt;
                     const cardCls = isNew
                       ? ""
                       : "bg-pastel-butter/70 border-amber-200";
@@ -49008,33 +49063,37 @@
                       ? "background-color:#D9F99D; border-color:#84CC16; color:#365314;"
                       : "";
                     return `
-                                                                        <button type="button" data-sh-notice-jump="${escFn(
-                                                                          n.id ||
-                                                                            ""
-                                                                        )}" data-target-item="${escFn(
-                      n.targetItemId || ""
-                    )}" data-target-date="${escFn(n.targetDate || "")}"
-                                                                          style="${cardStyle}"
-                                                                          class="w-full text-left p-2.5 rounded-2xl border text-xs active:scale-[0.99] transition ${cardCls}">
-                                                                          ${
-                                                                            isNew
-                                                                              ? '<span style="background-color:#65A30D; color:#FFFFFF;" class="inline-block mr-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold">NEW</span>'
-                                                                              : ""
-                                                                          }
-                                                                          <b>${escFn(
-                                                                            n.actorName
-                                                                          )}</b>：${escFn(
-                      n.text
+                      <div class="flex items-start gap-1.5 p-2.5 rounded-2xl border text-xs transition ${cardCls}" style="${cardStyle}">
+                        <button type="button" data-sh-notice-jump="${escFn(
+                          n?.id || ""
+                        )}" data-target-item="${escFn(
+                      n?.targetItemId || ""
+                    )}" data-target-date="${escFn(n?.targetDate || "")}"
+                          class="flex-1 min-w-0 text-left active:scale-[0.99] transition">
+                          ${
+                            isNew
+                              ? '<span style="background-color:#65A30D; color:#FFFFFF;" class="inline-block mr-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold">NEW</span>'
+                              : ""
+                          }
+                          <b>${escFn(n?.actorName || "メンバー")}</b>：${escFn(
+                      n?.text || ""
                     )}
-                                                                          ${
-                                                                            n.targetDate
-                                                                              ? `<span class="ml-1 text-[10px] underline text-[#A87544]">開く ›</span>`
-                                                                              : ""
-                                                                          }
-                                                                        </button>`;
+                          ${
+                            n?.targetDate
+                              ? `<span class="ml-1 text-[10px] underline text-[#A87544]">開く ›</span>`
+                              : ""
+                          }
+                        </button>
+                        <button type="button" data-sh-notice-del="${escFn(
+                          n?.id || ""
+                        )}" class="px-2 py-1 rounded-lg bg-white/90 border border-cream-300 text-pastel-roseText text-[10px] font-bold shrink-0">削除</button>
+                      </div>`;
                   })
                   .join("")
               : `<div class="text-xs text-cream-400">お知らせはまだありません</div>`;
+
+            bodyHtml =
+              toolbarHtml + `<div class="space-y-1.5">${listHtml}</div>`;
           } else if (sub === "board") {
             const folders = Array.isArray(gData.boardFolders)
               ? gData.boardFolders
@@ -51399,6 +51458,43 @@
             };
           });
 
+          root.querySelectorAll("[data-sh-notice-del]").forEach((btn) => {
+            btn.onclick = async (e) => {
+              e.stopPropagation();
+              const nid = btn.dataset.shNoticeDel;
+              if (!nid || !gData) return;
+              gData.announcements = (gData.announcements || []).filter(
+                (n) => String(n?.id || "") !== String(nid)
+              );
+              saveLocalSharedState();
+              renderSharedAreaIfVisible();
+              await pushGroupToFirestore(gid);
+              toastFn("お知らせを削除しました");
+            };
+          });
+
+          root
+            .querySelector("#sh-notice-prune-todo")
+            ?.addEventListener("click", async () => {
+              if (!gData) return;
+              pruneAndCleanNotices(gData);
+              saveLocalSharedState();
+              renderSharedAreaIfVisible();
+              await pushGroupToFirestore(gid);
+              toastFn("ToDo操作履歴と30日経過分を整理しました");
+            });
+
+          root
+            .querySelector("#sh-notice-clear-all")
+            ?.addEventListener("click", async () => {
+              if (!gData) return;
+              gData.announcements = [];
+              saveLocalSharedState();
+              renderSharedAreaIfVisible();
+              await pushGroupToFirestore(gid);
+              toastFn("お知らせをすべて削除しました");
+            });
+
           root.querySelectorAll("[data-sh-notice-jump]").forEach((btn) => {
             btn.onclick = () => {
               const targetItemId = btn.dataset.targetItem || "";
@@ -51536,7 +51632,14 @@
           if (prev) prev.remove();
 
           const wrap = document.createElement("div");
-          wrap.innerHTML = renderSharedAreaHtml();
+          try {
+            wrap.innerHTML = renderSharedAreaHtml();
+          } catch (err) {
+            console.error("renderSharedAreaHtml error:", err);
+            wrap.innerHTML = `<section id="cream-shared-space-root" class="p-3 rounded-2xl bg-pastel-rose text-pastel-roseText text-xs font-bold">共有タブの表示中にエラーが発生しました（${escFn(
+              err?.message || err
+            )}）</section>`;
+          }
           const sharedSection = wrap.firstElementChild;
           if (sharedSection) {
             sharedSection.classList.remove("mt-3");
@@ -52442,13 +52545,9 @@
 
         // 22: 記録するボタン横のボタン（通常は共有切替、共有タブ中は「📥取込」のみ）
 
-        loadLocalSharedState(); // 既存のキャッシュからToDo操作通知を除去（起動時に1回自動で掃除）
-
+        loadLocalSharedState();
         Object.values(sharedState.cache || {}).forEach((gd) => {
-          if (!gd || !Array.isArray(gd.announcements)) return;
-          gd.announcements = gd.announcements.filter(
-            (n) => !/ToDoを(完了|進行中|未着手)/.test(String(n?.text || ""))
-          );
+          pruneAndCleanNotices(gd);
         });
         saveLocalSharedState();
 
