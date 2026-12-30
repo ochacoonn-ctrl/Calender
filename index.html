@@ -24415,17 +24415,22 @@
           const allLocCounts = {};
           const addAllLoc = (rec) => {
             if (!rec) return;
-            const locs =
-              typeof getRecordAndPhotoLocations === "function"
+            const rawLocs =
+              typeof rec === "string" || Array.isArray(rec)
+                ? rec
+                : typeof getRecordAndPhotoLocations === "function"
                 ? getRecordAndPhotoLocations(rec)
                 : typeof getItemLocations === "function"
                 ? getItemLocations(rec)
                 : [];
-            locs.forEach((loc) => {
-              const key = String(loc || "").trim();
-              if (!key) return;
-              allLocCounts[key] = (allLocCounts[key] || 0) + 1;
-            });
+            const list = Array.isArray(rawLocs) ? rawLocs : [rawLocs];
+            list
+              .flatMap((v) => String(v || "").split(/[・、,]/))
+              .forEach((loc) => {
+                const key = String(loc || "").trim();
+                if (!key) return;
+                allLocCounts[key] = (allLocCounts[key] || 0) + 1;
+              });
           };
 
           (state.data.activityLogs || [])
@@ -44931,6 +44936,11 @@
           if (state.mainNav === "timetable") updateTimetableLiveClock();
           if (isStartupModalOpen()) updateStartupLiveClock();
         }, 1000);
+
+        // オフライン・通信制限時でも即起動するためのService Worker登録
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        }
       });
 
       document.addEventListener("visibilitychange", () => {
@@ -45828,6 +45838,10 @@
         }
 
         function pushNotice(gData, text, meta = {}) {
+          if (!gData) return;
+          if (meta && (meta.skipSharedNotice || meta.fromMainTodo)) return;
+          const msg = String(text || "");
+          if (/ToDoを(完了|進行中|未着手)/.test(msg)) return;
           gData.announcements = gData.announcements || [];
           gData.announcements.unshift({
             id:
@@ -47504,7 +47518,7 @@
 
         window.shareExistingMainRecord = shareExistingMainRecord;
 
-        function renderAvatarHtml(name, avatarUrl, sizePx = 28) {
+        function renderAvatarHtml(name, avatarUrl, sizePx = 36) {
           if (avatarUrl) {
             return `<img src="${window.esc(avatarUrl)}" alt="${window.esc(
               name || ""
@@ -48275,6 +48289,9 @@
             }
             renderAnalyticsView(calBody);
             enterSharedSnapshotMode(gData);
+            if (typeof renderAnalyticsResultsOnly === "function") {
+              renderAnalyticsResultsOnly(calBody);
+            }
 
             // 他人の投稿の場所も「場所一覧」へ漏れないように合算
             const extraLocCounts = new Map();
@@ -48969,8 +48986,16 @@
           } else if (sub === "notices") {
             const seenAt = Number(ensureSeenMeta(activeId).noticesAt || 0);
             const myId = sharedState.profile.memberId;
-            bodyHtml = (gData.announcements || []).length
-              ? gData.announcements
+            const visibleNotices = (gData.announcements || []).filter((n) => {
+              if (!n || typeof n !== "object") return false;
+              const txt = String(n.text || "");
+              // 大元のToDoステータス操作（進行中/完了/未着手）を共有お知らせから除外
+              if (n.fromMainTodo || n.source === "main_todo") return false;
+              if (/ToDoを(完了|進行中|未着手)/.test(txt)) return false;
+              return true;
+            });
+            bodyHtml = visibleNotices.length
+              ? visibleNotices
                   .map((n) => {
                     const ts = Number(n.createdAt || n.updatedAt || 0);
                     const isNew =
@@ -49388,7 +49413,7 @@
                                                                               ${renderAvatarHtml(
                                                                                 bp.authorName,
                                                                                 bp.authorAvatar,
-                                                                                28
+                                                                                36
                                                                               )}
                                                                               <div class="min-w-0">
                                                                                 <div class="text-xs font-extrabold text-cream-800 truncate">
@@ -49753,7 +49778,7 @@
                                                                               ${renderAvatarHtml(
                                                                                 m.name,
                                                                                 m.avatarUrl,
-                                                                                24
+                                                                                36
                                                                               )}
                                                                               <input data-sh-member-name-inp="${escFn(
                                                                                 mid
@@ -49804,7 +49829,7 @@
           }
 
           return `
-                                                            <section id="cream-shared-space-root" class="bg-cream-50 rounded-3xl p-3.5 border-2 border-[#4F83A8]/50 shadow-sm space-y-3 mt-3">
+                                                            <section id="cream-shared-space-root" class="w-full space-y-3">
                                                               <div class="flex items-center justify-between gap-2">
                                                                 <div>
                                                                   <div class="text-xs font-extrabold text-pastel-skyText">🌐 共有タイムライン（手動更新）</div>
@@ -50143,7 +50168,7 @@
                                         ${renderAvatarHtml(
                                           item.authorName,
                                           item.authorAvatar,
-                                          32
+                                          36
                                         )}
                                         <div class="min-w-0">
                                           <div class="text-xs font-extrabold text-cream-800 truncate">${escFn(
@@ -50460,7 +50485,7 @@
                                                                 ${renderAvatarHtml(
                                                                   it.authorName,
                                                                   it.authorAvatar,
-                                                                  28
+                                                                  36
                                                                 )}
                                                                 <div class="min-w-0">
                                                                   <div class="text-xs font-extrabold text-cream-800 truncate">
@@ -51917,6 +51942,9 @@
             : null;
           if (!isSearch && activeGroupData) {
             mountSharedNativeSubTab(hostEl, activeGroupData);
+            if (sharedState.subTab === "analytics") {
+              enterSharedSnapshotMode(activeGroupData);
+            }
           }
 
           if (sharedState.highlightItemId || sharedState.focusDate) {
@@ -52414,7 +52442,16 @@
 
         // 22: 記録するボタン横のボタン（通常は共有切替、共有タブ中は「📥取込」のみ）
 
-        loadLocalSharedState();
+        loadLocalSharedState(); // 既存のキャッシュからToDo操作通知を除去（起動時に1回自動で掃除）
+
+        Object.values(sharedState.cache || {}).forEach((gd) => {
+          if (!gd || !Array.isArray(gd.announcements)) return;
+          gd.announcements = gd.announcements.filter(
+            (n) => !/ToDoを(完了|進行中|未着手)/.test(String(n?.text || ""))
+          );
+        });
+        saveLocalSharedState();
+
         window.CreamLifeSharedSpace = {
           state: sharedState,
           openSharePayloadModal,
